@@ -483,7 +483,7 @@ mod tests {
     use super::*;
 
     fn society() -> Society {
-        Society::generate(Seed(7), &["Ix".into(), "Vash".into(), "Oru".into()])
+        Society::generate(Seed(7), &["Ix".into(), "Vash".into(), "Zel".into()])
     }
 
     #[test]
@@ -498,7 +498,7 @@ mod tests {
                 assert_eq!(a.relations[i][j], a.relations[j][i]);
             }
         }
-        let other = Society::generate(Seed(8), &["Ix".into(), "Vash".into(), "Oru".into()]);
+        let other = Society::generate(Seed(8), &["Ix".into(), "Vash".into(), "Zel".into()]);
         assert_ne!(a.relations, other.relations);
     }
 
@@ -565,7 +565,7 @@ mod tests {
         }
         assert!(
             news.iter()
-                .any(|l| l.contains("Oru") && l.contains("friendly")),
+                .any(|l| l.contains("Zel") && l.contains("friendly")),
             "{news:?}"
         );
     }
