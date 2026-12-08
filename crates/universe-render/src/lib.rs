@@ -6,10 +6,12 @@
 //! cost of the 3D pass scales with the canvas, not the window: that is what lets
 //! the same build run on an integrated Intel GPU and on a modern gaming card.
 
+pub mod atmosphere;
 pub mod chunks;
 pub mod pixel;
 pub mod quality;
 
+pub use atmosphere::AtmospherePlugin;
 pub use chunks::{ChunkStreamingPlugin, WorldGen};
 pub use pixel::{PixelCanvasPlugin, WorldCamera};
 pub use quality::Quality;

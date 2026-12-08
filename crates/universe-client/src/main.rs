@@ -6,12 +6,13 @@ mod settings;
 
 use bevy::camera_controller::free_camera::{FreeCamera, FreeCameraPlugin};
 use bevy::dev_tools::fps_overlay::{FpsOverlayConfig, FpsOverlayPlugin, FrameTimeGraphConfig};
-use bevy::light::CascadeShadowConfigBuilder;
 use bevy::prelude::*;
 use bevy::window::{MonitorSelection, PresentMode, WindowMode};
 use clap::Parser;
 use universe_core::Seed;
-use universe_render::{ChunkStreamingPlugin, PixelCanvasPlugin, WorldCamera, WorldGen};
+use universe_render::{
+    AtmospherePlugin, ChunkStreamingPlugin, PixelCanvasPlugin, WorldCamera, WorldGen,
+};
 
 use settings::{Cli, Settings};
 
@@ -66,11 +67,12 @@ fn main() -> AppExit {
         },
         PixelCanvasPlugin,
         ChunkStreamingPlugin,
+        AtmospherePlugin,
         controls::ControlsPlugin,
     ))
     .insert_resource(settings.quality)
     .insert_resource(WorldGen::new(Seed(settings.seed)))
-    .add_systems(Startup, (setup_world, attach_free_camera).chain());
+    .add_systems(Startup, attach_free_camera);
 
     app.insert_resource(controls::Automation {
         screenshot_after: cli.screenshot_after,
@@ -104,54 +106,15 @@ fn save_settings(cli: &Cli, settings: &Settings) -> AppExit {
     }
 }
 
-/// Sun, sky and fog, all tinted by the planet palette.
-fn setup_world(
-    mut commands: Commands,
-    world: Res<WorldGen>,
-    quality: Res<universe_render::Quality>,
-) {
-    let sky = world.palette.ramp(2)[4];
-    let sky = Color::linear_rgb(sky[0] * 0.6 + 0.3, sky[1] * 0.6 + 0.35, sky[2] * 0.6 + 0.45);
-    commands.insert_resource(ClearColor(sky));
-    commands.insert_resource(GlobalAmbientLight {
-        brightness: 250.0,
-        ..default()
-    });
-    commands.spawn((
-        DirectionalLight {
-            illuminance: 4_000.0,
-            shadow_maps_enabled: quality.shadows(),
-            ..default()
-        },
-        Transform::from_xyz(0.0, 0.0, 0.0).looking_to(Vec3::new(-0.4, -1.0, -0.3), Vec3::Y),
-        CascadeShadowConfigBuilder {
-            maximum_distance: 160.0,
-            ..default()
-        }
-        .build(),
-    ));
-}
-
 fn attach_free_camera(
     mut commands: Commands,
     camera: Single<Entity, With<WorldCamera>>,
     world: Res<WorldGen>,
-    quality: Res<universe_render::Quality>,
 ) {
-    let sky = world.palette.ramp(2)[4];
-    let far = (quality.view_radius() * 32) as f32;
     let ground = world.world.surface_at(0, 0) as f32;
     commands.entity(*camera).insert((
         Transform::from_xyz(0.0, ground + 14.0, 0.0)
             .looking_to(Vec3::new(1.0, -0.45, 1.0), Vec3::Y),
         FreeCamera::default(),
-        DistanceFog {
-            color: Color::linear_rgb(sky[0] * 0.6 + 0.3, sky[1] * 0.6 + 0.35, sky[2] * 0.6 + 0.45),
-            falloff: FogFalloff::Linear {
-                start: far * 0.6,
-                end: far,
-            },
-            ..default()
-        },
     ));
 }

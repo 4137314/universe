@@ -5,11 +5,13 @@ use std::collections::HashMap;
 use bevy::asset::RenderAssetUsages;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
+use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::tasks::{AsyncComputeTaskPool, Task, futures::check_ready};
 use universe_core::Seed;
 use universe_procgen::city::WorldParams;
 use universe_procgen::mesh::{MeshData, mesh_chunk};
 use universe_procgen::palette::Palette;
+use universe_procgen::texture::{Atlas, TILE};
 use universe_procgen::voxel::{CHUNK, Chunk};
 
 use crate::pixel::WorldCamera;
@@ -58,12 +60,54 @@ impl Plugin for ChunkStreamingPlugin {
     }
 }
 
-fn setup_material(mut commands: Commands, mut materials: ResMut<Assets<StandardMaterial>>) {
-    // White base: the colour comes from the palette baked into vertex colours.
+/// Brightness of emissive texels (neon, lit windows) in HDR; bloom picks them up.
+const EMISSIVE_STRENGTH: f32 = 8.0;
+
+fn atlas_image(data: Vec<u8>, width: u32, format: TextureFormat) -> Image {
+    Image::new(
+        Extent3d {
+            width,
+            height: TILE,
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        data,
+        format,
+        RenderAssetUsages::RENDER_WORLD,
+    )
+}
+
+fn setup_material(
+    mut commands: Commands,
+    world: Res<WorldGen>,
+    mut images: ResMut<Assets<Image>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    let atlas = Atlas::generate(world.world.seed, &world.palette);
+    let albedo = images.add(atlas_image(
+        atlas.albedo,
+        atlas.size,
+        TextureFormat::Rgba8UnormSrgb,
+    ));
+    let emissive = images.add(atlas_image(
+        atlas.emissive,
+        atlas.size,
+        TextureFormat::Rgba8UnormSrgb,
+    ));
+    let metal_rough = images.add(atlas_image(
+        atlas.metal_rough,
+        atlas.size,
+        TextureFormat::Rgba8Unorm,
+    ));
     let material = materials.add(StandardMaterial {
         base_color: Color::WHITE,
+        base_color_texture: Some(albedo),
+        emissive: LinearRgba::rgb(EMISSIVE_STRENGTH, EMISSIVE_STRENGTH, EMISSIVE_STRENGTH),
+        emissive_texture: Some(emissive),
+        // Both scaled per texel by the metallic-roughness texture.
+        metallic: 1.0,
         perceptual_roughness: 1.0,
-        reflectance: 0.0,
+        metallic_roughness_texture: Some(metal_rough),
         ..default()
     });
     commands.insert_resource(ChunkMaterial(material));
@@ -116,6 +160,7 @@ fn to_bevy_mesh(data: MeshData) -> Mesh {
     .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, data.positions)
     .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, data.normals)
     .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, data.colors)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, data.uvs)
     .with_inserted_indices(Indices::U32(data.indices))
 }
 

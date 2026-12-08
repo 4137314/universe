@@ -47,6 +47,18 @@ impl Quality {
         !matches!(self, Quality::Low)
     }
 
+    /// Bloom on emissive neon (an extra full-screen pass chain).
+    #[must_use]
+    pub fn bloom(self) -> bool {
+        !matches!(self, Quality::Low)
+    }
+
+    /// Screen-space ambient occlusion (needs depth/normal prepasses).
+    #[must_use]
+    pub fn ssao(self) -> bool {
+        matches!(self, Quality::High | Quality::Ultra)
+    }
+
     /// Chunk generation jobs started per frame, to avoid frame spikes.
     #[must_use]
     pub fn chunk_jobs_per_frame(self) -> usize {
@@ -87,6 +99,13 @@ mod tests {
         assert_eq!(upscale_for(768, 180), 4);
         assert_eq!(upscale_for(100, 540), 1);
         assert_eq!(upscale_for(2160, 540), 4);
+    }
+
+    #[test]
+    fn low_preset_is_cheap() {
+        assert!(!Quality::Low.bloom() && !Quality::Low.ssao() && !Quality::Low.shadows());
+        assert!(Quality::Medium.bloom() && !Quality::Medium.ssao());
+        assert!(Quality::Ultra.ssao() && Quality::Ultra.bloom());
     }
 
     #[test]
