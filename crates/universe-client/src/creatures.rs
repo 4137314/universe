@@ -24,6 +24,10 @@ const SPAWN_RING: (f32, f32) = (24.0, 56.0);
 const DESPAWN: f32 = 110.0;
 /// They stop and watch the player inside this distance.
 const CURIOUS: f32 = 7.0;
+/// Hostile aliens hunt the player inside this distance...
+const HUNT: f32 = 28.0;
+/// ...and strike from this close.
+pub(crate) const STRIKE: f32 = 1.5;
 /// The player can talk to an alien this close.
 const TALK: f32 = 5.0;
 /// How long a speech line stays on screen, in seconds.
@@ -31,11 +35,13 @@ const SPEECH_SECS: f32 = 5.0;
 
 /// A planet's species: seed, model and language.
 #[derive(Resource)]
-struct Species(Vec<(Seed, Model, Language, String)>);
+pub(crate) struct Species(pub(crate) Vec<(Seed, Model, Language, String)>);
 
 #[derive(Component)]
-struct Alien {
-    species: usize,
+pub(crate) struct Alien {
+    pub(crate) species: usize,
+    /// Hit points; dies at zero.
+    pub(crate) health: f32,
     target: Vec2,
     speed: f32,
     rng: u64,
@@ -178,6 +184,7 @@ fn populate(
                 species: s,
                 target: at,
                 speed: model.speed,
+                health: 100.0,
                 rng: *rng,
                 fall: 0.0,
             },
@@ -197,6 +204,7 @@ fn floor_at(world: &WorldGen, x: i32, y: f32, z: i32) -> Option<f32> {
 fn wander(
     time: Res<Time>,
     world: Res<WorldGen>,
+    politics: Option<Res<Politics>>,
     player: Single<&Player>,
     mut aliens: Query<(&mut Alien, &mut Transform, &mut Gait)>,
 ) {
@@ -205,17 +213,26 @@ fn wander(
     for (mut alien, mut transform, mut gait) in &mut aliens {
         let here = transform.translation.xz();
         let to_player = me - here;
-        let curious = to_player.length() < CURIOUS;
+        let hunting = politics
+            .as_ref()
+            .is_some_and(|p| p.0.hostile(alien.species))
+            && to_player.length() < HUNT;
+        let curious = !hunting && to_player.length() < CURIOUS;
         if here.distance(alien.target) < 0.5 {
             let a = next(&mut alien.rng) * std::f32::consts::TAU;
             alien.target = here + Vec2::from_angle(a) * (4.0 + next(&mut alien.rng) * 10.0);
         }
-        let heading = if curious {
+        let heading = if curious || hunting {
             to_player
         } else {
             alien.target - here
         };
-        let moving = !curious;
+        // Hunters close in to striking distance; the curious stop and stare.
+        let moving = if hunting {
+            to_player.length() > STRIKE
+        } else {
+            !curious
+        };
         if moving {
             let step = heading.normalize_or_zero() * alien.speed * dt;
             let next_pos = here + step;

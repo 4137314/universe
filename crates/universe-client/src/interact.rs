@@ -126,7 +126,11 @@ fn mine_and_place(
         return;
     };
     let [x, y, z] = hit.cell;
-    if mouse.pressed(MouseButton::Left) {
+    let armed_weapon = matches!(
+        inventory.hotbar[inventory.selected],
+        Some(universe_procgen::craft::Item::Weapon(_))
+    );
+    if mouse.pressed(MouseButton::Left) && !armed_weapon {
         let voxel = world.voxel(x, y, z);
         let tool = inventory.cargo.best_tool();
         let Some(seconds) = dig_time(tool, voxel) else {

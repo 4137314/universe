@@ -228,6 +228,19 @@ impl Society {
         Rank::of(self.standing[faction])
     }
 
+    /// Whether members of `faction` attack the player on sight.
+    #[must_use]
+    pub fn hostile(&self, faction: usize) -> bool {
+        match self.rank(faction) {
+            Rank::Enemy => true,
+            Rank::Hostile => {
+                self.factions[faction].temperament == Temperament::Militant
+                    || self.bounty[faction] > 0.0
+            }
+            _ => false,
+        }
+    }
+
     /// Factions at war with each other (relations below -60).
     #[must_use]
     pub fn at_war(&self, a: usize, b: usize) -> bool {
@@ -500,6 +513,23 @@ mod tests {
         }
         let other = Society::generate(Seed(8), &["Ix".into(), "Vash".into(), "Zel".into()]);
         assert_ne!(a.relations, other.relations);
+    }
+
+    #[test]
+    fn who_attacks_on_sight() {
+        let mut s = society();
+        s.factions[0].temperament = Temperament::Militant;
+        s.factions[1].temperament = Temperament::Mercantile;
+        assert!(!s.hostile(0), "neutral warriors leave you be");
+        s.standing[0] = -30.0;
+        s.standing[1] = -30.0;
+        assert!(s.hostile(0), "hostile warriors attack");
+        assert!(!s.hostile(1), "hostile traders just refuse to deal");
+        s.bounty[1] = 100.0;
+        assert!(s.hostile(1), "a bounty makes anyone a hunter");
+        s.bounty[1] = 0.0;
+        s.standing[1] = -80.0;
+        assert!(s.hostile(1), "enemies attack");
     }
 
     #[test]

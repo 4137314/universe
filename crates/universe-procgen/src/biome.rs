@@ -21,6 +21,25 @@ pub enum PlanetKind {
 }
 
 impl PlanetKind {
+    /// Surface air density, kg/m³ (Earth sea level is 1.225).
+    #[must_use]
+    pub fn air_density(self) -> f32 {
+        match self {
+            PlanetKind::Temperate => 1.225,
+            // A deeper atmosphere than Earth's, as dense forests suggest.
+            PlanetKind::Jungle => 1.4,
+            PlanetKind::Desert => 0.9,
+            // Cold air is dense.
+            PlanetKind::Frozen => 1.5,
+            // Thick CO2/SO2 envelope from outgassing.
+            PlanetKind::Volcanic => 3.0,
+            // A thin, Mars-like shell (Mars is ~0.02; this is a mid-way world).
+            PlanetKind::Crystalline => 0.4,
+        }
+    }
+}
+
+impl PlanetKind {
     pub const ALL: [PlanetKind; 6] = [
         PlanetKind::Temperate,
         PlanetKind::Desert,
@@ -170,5 +189,15 @@ mod tests {
             p.biome_at(Seed(8), 123, -456),
             p.biome_at(Seed(8), 123, -456)
         );
+    }
+
+    #[test]
+    fn air_density_is_physical() {
+        for k in PlanetKind::ALL {
+            assert!((0.05..=10.0).contains(&k.air_density()), "{k:?}");
+        }
+        assert!((PlanetKind::Temperate.air_density() - 1.225).abs() < 0.1);
+        assert!(PlanetKind::Volcanic.air_density() > PlanetKind::Temperate.air_density());
+        assert!(PlanetKind::Crystalline.air_density() < PlanetKind::Temperate.air_density());
     }
 }

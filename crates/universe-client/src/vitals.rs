@@ -56,6 +56,20 @@ impl Vitals {
         }
     }
 
+    /// Takes `amount` damage.
+    pub fn hurt(&mut self, amount: f32) {
+        self.health = (self.health - amount).clamp(0.0, MAX);
+    }
+
+    /// Spends suit energy if there is enough; false (and nothing spent) if not.
+    pub fn spend(&mut self, energy: f32) -> bool {
+        if self.energy < energy {
+            return false;
+        }
+        self.energy -= energy;
+        true
+    }
+
     #[must_use]
     pub fn dead(self) -> bool {
         self.health <= 0.0
@@ -129,5 +143,18 @@ mod tests {
         assert_eq!(compass(std::f32::consts::PI), ("S", 180));
         assert_eq!(compass(-FRAC_PI_2 / 2.0), ("NE", 45));
         assert_eq!(compass(4.0 * std::f32::consts::TAU), ("N", 0), "wraps");
+    }
+
+    #[test]
+    fn hurting_and_spending() {
+        let mut v = Vitals::default();
+        v.hurt(30.0);
+        assert_eq!(v.health, 70.0);
+        v.hurt(500.0);
+        assert_eq!(v.health, 0.0);
+        assert!(v.spend(60.0));
+        assert_eq!(v.energy, 40.0);
+        assert!(!v.spend(50.0));
+        assert_eq!(v.energy, 40.0, "a failed spend costs nothing");
     }
 }

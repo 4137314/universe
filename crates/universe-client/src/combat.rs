@@ -1,0 +1,209 @@
+//! Shooting and being hurt.
+//!
+//! With a weapon selected, `LMB` fires it: slugs fly real ballistic paths
+//! through the planet's air (see `universe_procgen::ballistics`), beams go
+//! straight. Chemical guns use cartridges, electric ones suit energy. Hostile
+//! aliens strike back at close range. Every kill is a deed the factions
+//! remember: murder earns bounties, contracted killings pay.
+
+use bevy::prelude::*;
+use bevy::window::{CursorGrabMode, CursorOptions};
+use universe_procgen::ballistics::{Impact, Sphere, damage, fire};
+use universe_procgen::craft::Item;
+use universe_procgen::society::{Deed, Job};
+use universe_render::{InWorld, WorldCamera, WorldGen};
+
+use crate::crafting::CraftingOpen;
+use crate::creatures::{Alien, STRIKE, Species};
+use crate::dialogue::{Dialogue, Jobs, News, Politics};
+use crate::inventory::Inventory;
+use crate::player::{Player, eye};
+use crate::settings_ui::ConsoleOpen;
+use crate::vitals::Vitals;
+
+/// Longest shot followed, m.
+const RANGE: f32 = 250.0;
+/// Damage per second of an alien's strikes.
+const STRIKE_DPS: f32 = 14.0;
+/// How long a tracer stays visible, s.
+const TRACER: f32 = 0.12;
+
+/// Recent shot paths, drawn as tracers.
+#[derive(Resource, Debug, Default)]
+struct Tracers(Vec<(Vec<Vec3>, f32)>);
+
+#[derive(Debug, Default)]
+pub struct CombatPlugin;
+
+impl Plugin for CombatPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<Tracers>().add_systems(
+            Update,
+            (
+                shoot
+                    .run_if(not(resource_exists::<ConsoleOpen>))
+                    .run_if(not(resource_exists::<CraftingOpen>))
+                    .run_if(not(resource_exists::<Dialogue>)),
+                strike,
+                draw_tracers,
+            )
+                .in_set(InWorld),
+        );
+    }
+}
+
+#[allow(clippy::too_many_arguments, reason = "Bevy system parameters")]
+fn shoot(
+    mut commands: Commands,
+    time: Res<Time>,
+    mouse: Res<ButtonInput<MouseButton>>,
+    cursor: Single<&CursorOptions>,
+    camera: Single<&Transform, With<WorldCamera>>,
+    player: Single<&Player>,
+    world: Res<WorldGen>,
+    species: Res<Species>,
+    mut inventory: ResMut<Inventory>,
+    mut vitals: ResMut<Vitals>,
+    mut aliens: Query<(Entity, &mut Alien, &Transform)>,
+    mut politics: Option<ResMut<Politics>>,
+    mut jobs: ResMut<Jobs>,
+    mut news: ResMut<News>,
+    mut tracers: ResMut<Tracers>,
+    mut cooldown: Local<f32>,
+) {
+    *cooldown = (*cooldown - time.delta_secs()).max(0.0);
+    let Some(Some(Item::Weapon(arm))) = inventory.hotbar.get(inventory.selected).copied() else {
+        return;
+    };
+    if cursor.grab_mode == CursorGrabMode::None
+        || !mouse.pressed(MouseButton::Left)
+        || *cooldown > 0.0
+    {
+        return;
+    }
+    let weapon = arm.weapon();
+    if weapon.needs_ammo {
+        if !inventory.cargo.take(Item::Ammo) {
+            news.post(&["out of cartridges (furnace: 20 per batch)".to_owned()]);
+            *cooldown = 0.5;
+            return;
+        }
+        inventory.refresh_hotbar();
+    }
+    if !vitals.spend(weapon.energy_cost) {
+        news.post(&["suit energy too low to fire".to_owned()]);
+        *cooldown = 0.5;
+        return;
+    }
+    *cooldown = weapon.cycle;
+    let origin = eye(&player.body);
+    let dir = camera.forward().as_vec3();
+    let list: Vec<(Entity, Sphere)> = aliens
+        .iter()
+        .map(|(e, a, t)| {
+            let h = species.0[a.species].1.height;
+            let centre = t.translation + Vec3::Y * h * 0.5;
+            (
+                e,
+                Sphere {
+                    centre: centre.to_array(),
+                    radius: (h * 0.35).max(0.4),
+                },
+            )
+        })
+        .collect();
+    let spheres: Vec<Sphere> = list.iter().map(|(_, s)| *s).collect();
+    let planet = &world.world.planet;
+    let shot = fire(
+        weapon,
+        // From just below the eye, so the tracer is visible.
+        (origin - Vec3::Y * 0.15).to_array(),
+        dir.to_array(),
+        RANGE,
+        planet.gravity,
+        planet.kind.air_density(),
+        &spheres,
+        |x, y, z| world.voxel(x, y, z).is_solid(),
+    );
+    tracers.0.push((
+        shot.path.iter().map(|p| Vec3::from_array(*p)).collect(),
+        TRACER,
+    ));
+    let Some(Impact::Target { index, energy, .. }) = shot.impact else {
+        return;
+    };
+    let entity = list[index].0;
+    let Ok((_, mut alien, _)) = aliens.get_mut(entity) else {
+        return;
+    };
+    alien.health -= damage(energy);
+    if alien.health > 0.0 {
+        return;
+    }
+    let faction = alien.species;
+    commands.entity(entity).despawn();
+    let Some(politics) = politics.as_mut() else {
+        return;
+    };
+    let society = &mut politics.0;
+    // A contract on this faction turns the killing into paid work.
+    let contract = jobs
+        .0
+        .iter()
+        .position(|j| matches!(j, Job::Eliminate { target, .. } if *target == faction));
+    let mut lines = match contract {
+        Some(i) => {
+            let job = jobs.0.remove(i);
+            society.credits += job.reward();
+            let mut l = society.deed(Deed::Assassination {
+                client: job.faction(),
+                target: faction,
+            });
+            l.push(format!("contract done: {:.0} cr", job.reward()));
+            l
+        }
+        None => society.deed(Deed::Kill { faction }),
+    };
+    if lines.is_empty() {
+        lines.push(format!(
+            "you killed one of the {}",
+            society.factions[faction].name
+        ));
+    }
+    news.post(&lines);
+}
+
+/// Hostile aliens within reach hurt the player.
+fn strike(
+    time: Res<Time>,
+    politics: Option<Res<Politics>>,
+    player: Single<&Player>,
+    aliens: Query<(&Alien, &Transform)>,
+    mut vitals: ResMut<Vitals>,
+) {
+    let Some(politics) = politics else { return };
+    let me = Vec3::new(
+        player.body.pos[0] as f32,
+        player.body.pos[1] as f32,
+        player.body.pos[2] as f32,
+    );
+    let attackers = aliens
+        .iter()
+        .filter(|(a, t)| politics.0.hostile(a.species) && t.translation.distance(me) < STRIKE + 0.6)
+        .count();
+    if attackers > 0 {
+        vitals.hurt(STRIKE_DPS * attackers as f32 * time.delta_secs());
+    }
+}
+
+fn draw_tracers(time: Res<Time>, mut tracers: ResMut<Tracers>, mut gizmos: Gizmos) {
+    let dt = time.delta_secs();
+    tracers.0.retain_mut(|(_, left)| {
+        *left -= dt;
+        *left > 0.0
+    });
+    for (path, left) in &tracers.0 {
+        let alpha = (left / TRACER).clamp(0.0, 1.0);
+        gizmos.linestrip(path.iter().copied(), Color::srgba(1.0, 0.85, 0.4, alpha));
+    }
+}

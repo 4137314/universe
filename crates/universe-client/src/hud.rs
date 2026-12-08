@@ -406,6 +406,7 @@ fn hotbar(
         text.0 = match inventory.hotbar[slot.0] {
             None => String::new(),
             Some(Item::Tool(t)) => tool_glyph(t).to_owned(),
+            Some(Item::Weapon(a)) => a.id()[..3].to_uppercase(),
             Some(item) => inventory.cargo.count(item).to_string(),
         };
     }

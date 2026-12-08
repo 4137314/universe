@@ -2,6 +2,7 @@
 
 mod avatar;
 mod bench;
+mod combat;
 mod console;
 mod controls;
 mod crafting;
@@ -91,6 +92,7 @@ fn main() -> AppExit {
         session::SessionPlugin,
         crafting::CraftingPlugin,
         dialogue::DialoguePlugin,
+        combat::CombatPlugin,
         menu::screen::MenuPlugin,
         network::NetworkPlugin::new(&settings),
         settings_ui::SettingsUiPlugin {

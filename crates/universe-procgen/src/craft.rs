@@ -9,6 +9,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::ballistics::Arm;
 use crate::matter::{Resource, Tool, yields};
 use crate::voxel::Voxel;
 
@@ -51,6 +52,9 @@ pub enum Item {
     Tool(Tool),
     /// A placeable block (stations are blocks too).
     Block(Voxel),
+    Weapon(Arm),
+    /// Cartridges for chemical guns.
+    Ammo,
 }
 
 impl Item {
@@ -60,12 +64,23 @@ impl Item {
         match self {
             Item::Tool(t) => format!("tool:{}", t.name().replace(' ', "_")),
             Item::Block(v) => format!("block:{}", v.0),
+            Item::Weapon(a) => format!("weapon:{}", a.id()),
+            Item::Ammo => "ammo".to_owned(),
         }
     }
 
     /// Parses [`Item::id`]; `None` for anything unknown.
     #[must_use]
     pub fn parse(id: &str) -> Option<Item> {
+        if id == "ammo" {
+            return Some(Item::Ammo);
+        }
+        if let Some(name) = id.strip_prefix("weapon:") {
+            return Arm::ALL
+                .into_iter()
+                .find(|a| a.id() == name)
+                .map(Item::Weapon);
+        }
         if let Some(name) = id.strip_prefix("tool:") {
             return Tool::ALL
                 .into_iter()
@@ -80,6 +95,8 @@ impl Item {
     pub fn name(self) -> String {
         match self {
             Item::Tool(t) => t.name().to_owned(),
+            Item::Weapon(a) => a.weapon().name.to_owned(),
+            Item::Ammo => "cartridges".to_owned(),
             Item::Block(v) => crate::matter::material(v)
                 .map_or_else(|| format!("block {}", v.0), |m| m.name.to_owned()),
         }
@@ -90,6 +107,8 @@ impl Item {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Recipe {
     pub output: Item,
+    /// How many a batch makes.
+    pub count: u32,
     pub station: Station,
     /// Kilograms of each resource consumed.
     pub inputs: Vec<(Resource, f32)>,
@@ -102,6 +121,7 @@ use Resource::{Aluminium, Carbon, Copper, Iron, Magnesium, Neon, Silicon};
 pub fn recipes() -> Vec<Recipe> {
     let r = |output, station, inputs: &[(Resource, f32)]| Recipe {
         output,
+        count: 1,
         station,
         inputs: inputs.to_vec(),
     };
@@ -163,6 +183,14 @@ pub fn recipes() -> Vec<Recipe> {
             ],
         ),
     ];
+    out.extend(arms());
+    // Twenty copper-jacketed steel-core rounds with carbon-based propellant.
+    out.push(Recipe {
+        output: Item::Ammo,
+        count: 20,
+        station: Station::Furnace,
+        inputs: vec![(Copper, 0.1), (Iron, 0.12), (Carbon, 0.02)],
+    });
     // Building blocks cost what digging them yields.
     for (block, station) in [
         (Voxel::SAND, Station::Hand),
@@ -176,11 +204,54 @@ pub fn recipes() -> Vec<Recipe> {
     ] {
         out.push(Recipe {
             output: Item::Block(block),
+            count: 1,
             station,
             inputs: yields(block),
         });
     }
     out
+}
+
+/// Weapons: bills of materials of real designs.
+fn arms() -> Vec<Recipe> {
+    let r = |output, station, inputs: &[(Resource, f32)]| Recipe {
+        output,
+        count: 1,
+        station,
+        inputs: inputs.to_vec(),
+    };
+    vec![
+        // Polymer (carbon) frame, steel slide and barrel, copper springs.
+        r(
+            Item::Weapon(Arm::Pistol),
+            Station::Fabricator,
+            &[(Iron, 0.6), (Carbon, 0.15), (Copper, 0.02)],
+        ),
+        // Steel barrel and bolt, aluminium receiver, polymer furniture.
+        r(
+            Item::Weapon(Arm::Rifle),
+            Station::Fabricator,
+            &[(Iron, 2.4), (Aluminium, 0.4), (Carbon, 0.3)],
+        ),
+        // Copper drive coils, steel barrel, aluminium body, silicon switching.
+        r(
+            Item::Weapon(Arm::Coilgun),
+            Station::Fabricator,
+            &[(Copper, 2.0), (Iron, 1.5), (Aluminium, 1.0), (Silicon, 0.3)],
+        ),
+        // Laser diodes and optics (silicon), neon gain medium, copper heat sinks.
+        r(
+            Item::Weapon(Arm::Laser),
+            Station::Fabricator,
+            &[
+                (Aluminium, 1.2),
+                (Copper, 0.8),
+                (Silicon, 0.6),
+                (Neon, 0.02),
+                (Magnesium, 0.1),
+            ],
+        ),
+    ]
 }
 
 /// Why something could not be crafted.
@@ -284,7 +355,7 @@ impl Cargo {
                 self.resources.remove(&r);
             }
         }
-        self.give(recipe.output, 1);
+        self.give(recipe.output, recipe.count);
         Ok(())
     }
 
@@ -325,6 +396,11 @@ mod tests {
         assert_eq!(Item::parse("block:14"), None, "lava is not an item");
         assert_eq!(Item::parse("block:999"), None);
         assert_eq!(Item::parse("sword"), None);
+        assert_eq!(
+            Item::parse("weapon:coilgun"),
+            Some(Item::Weapon(Arm::Coilgun))
+        );
+        assert_eq!(Item::parse("ammo"), Some(Item::Ammo));
         for r in Resource::ALL {
             assert_eq!(Resource::parse(r.name()), Some(r));
         }
@@ -424,7 +500,7 @@ mod tests {
                         Item::Block(Voxel::WORKBENCH) => stations.push(Station::Workbench),
                         Item::Block(Voxel::FURNACE) => stations.push(Station::Furnace),
                         Item::Block(Voxel::FABRICATOR) => stations.push(Station::Fabricator),
-                        Item::Block(_) => {}
+                        Item::Block(_) | Item::Weapon(_) | Item::Ammo => {}
                     }
                 }
             }
