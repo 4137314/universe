@@ -6,6 +6,9 @@ use universe_core::Seed;
 /// Edge length of a cubic chunk, in voxels.
 pub const CHUNK: usize = 32;
 
+/// Number of voxel material ids, air included.
+pub const MATERIALS: usize = 10;
+
 /// A voxel's material id; `0` is empty space.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Voxel(pub u8);
@@ -16,6 +19,11 @@ impl Voxel {
     pub const SOIL: Voxel = Voxel(2);
     pub const SURFACE: Voxel = Voxel(3);
     pub const CRYSTAL: Voxel = Voxel(4);
+    pub const CONCRETE: Voxel = Voxel(5);
+    pub const PANEL: Voxel = Voxel(6);
+    pub const GLASS: Voxel = Voxel(7);
+    pub const NEON: Voxel = Voxel(8);
+    pub const ASPHALT: Voxel = Voxel(9);
 
     #[must_use]
     pub fn is_solid(self) -> bool {

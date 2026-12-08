@@ -96,7 +96,7 @@ fn request_chunks(
         let wg = gen_params.clone();
         let task = pool.spawn(async move {
             let chunk = Chunk::generate(wg.seed, coord.to_array(), &wg.terrain);
-            mesh_chunk(&chunk, &wg.palette)
+            mesh_chunk(&chunk)
         });
         let entity = commands
             .spawn((

@@ -1,6 +1,6 @@
 //! Face-culling voxel mesher producing renderer-agnostic buffers.
 
-use crate::palette::{Palette, SHADES};
+use crate::texture::Atlas;
 use crate::voxel::{CHUNK, Chunk};
 
 /// Plain mesh buffers ready to upload to any GPU API.
@@ -8,8 +8,10 @@ use crate::voxel::{CHUNK, Chunk};
 pub struct MeshData {
     pub positions: Vec<[f32; 3]>,
     pub normals: Vec<[f32; 3]>,
-    /// Linear RGBA vertex colours.
+    /// Linear RGBA vertex tint: per-face baked light multiplied with the texture.
     pub colors: Vec<[f32; 4]>,
+    /// Atlas texture coordinates.
+    pub uvs: Vec<[f32; 2]>,
     pub indices: Vec<u32>,
 }
 
@@ -20,45 +22,33 @@ impl MeshData {
     }
 }
 
-/// (normal, the four corners of the face in counter-clockwise order, shade index).
-/// Top faces get the brightest shade (the highlight is left for lighting), bottoms the darkest: baked pixel-art lighting.
-const FACES: [([i32; 3], [[f32; 3]; 4], usize); 6] = [
-    (
-        [1, 0, 0],
-        [[1., 0., 0.], [1., 1., 0.], [1., 1., 1.], [1., 0., 1.]],
-        2,
-    ),
-    (
-        [-1, 0, 0],
-        [[0., 0., 1.], [0., 1., 1.], [0., 1., 0.], [0., 0., 0.]],
-        2,
-    ),
-    (
-        [0, 1, 0],
-        [[0., 1., 0.], [0., 1., 1.], [1., 1., 1.], [1., 1., 0.]],
-        4,
-    ),
-    (
-        [0, -1, 0],
-        [[0., 0., 0.], [1., 0., 0.], [1., 0., 1.], [0., 0., 1.]],
-        0,
-    ),
-    (
-        [0, 0, 1],
-        [[1., 0., 1.], [1., 1., 1.], [0., 1., 1.], [0., 0., 1.]],
-        3,
-    ),
-    (
-        [0, 0, -1],
-        [[0., 0., 0.], [0., 1., 0.], [1., 1., 0.], [1., 0., 0.]],
-        1,
-    ),
+/// (normal, the four corners of the face in counter-clockwise order, baked light).
+/// Baked per-face light keeps voxel edges readable at low resolution.
+#[rustfmt::skip]
+const FACES: [([i32; 3], [[f32; 3]; 4], f32); 6] = [
+    ([1, 0, 0], [[1., 0., 0.], [1., 1., 0.], [1., 1., 1.], [1., 0., 1.]], 0.85),
+    ([-1, 0, 0], [[0., 0., 1.], [0., 1., 1.], [0., 1., 0.], [0., 0., 0.]], 0.75),
+    ([0, 1, 0], [[0., 1., 0.], [0., 1., 1.], [1., 1., 1.], [1., 1., 0.]], 1.0),
+    ([0, -1, 0], [[0., 0., 0.], [1., 0., 0.], [1., 0., 1.], [0., 0., 1.]], 0.55),
+    ([0, 0, 1], [[1., 0., 1.], [1., 1., 1.], [0., 1., 1.], [0., 0., 1.]], 0.8),
+    ([0, 0, -1], [[0., 0., 0.], [0., 1., 0.], [1., 1., 0.], [1., 0., 0.]], 0.7),
 ];
+
+/// Local face coordinates in `[0, 1]²`, upright on vertical faces.
+fn face_uv(normal: [i32; 3], c: [f32; 3]) -> [f32; 2] {
+    if normal[0] != 0 {
+        [c[2], 1.0 - c[1]]
+    } else if normal[1] != 0 {
+        [c[0], c[2]]
+    } else {
+        [c[0], 1.0 - c[1]]
+    }
+}
 
 /// Builds one quad per voxel face that touches air. Chunk borders are treated as
 /// open, which is correct for isolated chunks and slightly conservative otherwise.
 #[must_use]
-pub fn mesh_chunk(chunk: &Chunk, palette: &Palette) -> MeshData {
+pub fn mesh_chunk(chunk: &Chunk) -> MeshData {
     let mut m = MeshData::default();
     let n = CHUNK as i32;
     for y in 0..n {
@@ -68,8 +58,8 @@ pub fn mesh_chunk(chunk: &Chunk, palette: &Palette) -> MeshData {
                 if !v.is_solid() {
                     continue;
                 }
-                let ramp = palette.ramp(usize::from(v.0) - 1);
-                for (normal, corners, shade) in FACES {
+                let [u0, v0, u1, v1] = Atlas::tile_uv(v.0);
+                for (normal, corners, light) in FACES {
                     if chunk
                         .get(x + normal[0], y + normal[1], z + normal[2])
                         .is_solid()
@@ -77,7 +67,6 @@ pub fn mesh_chunk(chunk: &Chunk, palette: &Palette) -> MeshData {
                         continue;
                     }
                     let base = m.positions.len() as u32;
-                    let c = ramp[shade.min(SHADES - 1)];
                     for corner in corners {
                         m.positions.push([
                             x as f32 + corner[0],
@@ -85,7 +74,9 @@ pub fn mesh_chunk(chunk: &Chunk, palette: &Palette) -> MeshData {
                             z as f32 + corner[2],
                         ]);
                         m.normals.push(normal.map(|k| k as f32));
-                        m.colors.push([c[0], c[1], c[2], 1.0]);
+                        m.colors.push([light, light, light, 1.0]);
+                        let [fu, fv] = face_uv(normal, corner);
+                        m.uvs.push([u0 + (u1 - u0) * fu, v0 + (v1 - v0) * fv]);
                     }
                     m.indices
                         .extend([base, base + 1, base + 2, base, base + 2, base + 3]);
@@ -100,17 +91,12 @@ pub fn mesh_chunk(chunk: &Chunk, palette: &Palette) -> MeshData {
 mod tests {
     use super::*;
     use crate::voxel::Voxel;
-    use universe_core::Seed;
-
-    fn palette() -> Palette {
-        Palette::generate(Seed(0), 4)
-    }
 
     #[test]
     fn single_voxel_has_six_faces() {
         let mut c = Chunk::empty([0, 0, 0]);
         c.set(3, 3, 3, Voxel::ROCK);
-        let m = mesh_chunk(&c, &palette());
+        let m = mesh_chunk(&c);
         assert_eq!(m.positions.len(), 24);
         assert_eq!(m.indices.len(), 36);
     }
@@ -120,14 +106,26 @@ mod tests {
         let mut c = Chunk::empty([0, 0, 0]);
         c.set(3, 3, 3, Voxel::ROCK);
         c.set(4, 3, 3, Voxel::ROCK);
-        assert_eq!(mesh_chunk(&c, &palette()).indices.len(), 10 * 6);
+        assert_eq!(mesh_chunk(&c).indices.len(), 10 * 6);
+    }
+
+    #[test]
+    fn uvs_stay_inside_their_tile() {
+        let mut c = Chunk::empty([0, 0, 0]);
+        c.set(3, 3, 3, Voxel::PANEL);
+        let m = mesh_chunk(&c);
+        assert_eq!(m.uvs.len(), m.positions.len());
+        let [u0, v0, u1, v1] = crate::texture::Atlas::tile_uv(Voxel::PANEL.0);
+        for [u, v] in &m.uvs {
+            assert!((u0..=u1).contains(u) && (v0..=v1).contains(v), "uv {u},{v}");
+        }
     }
 
     #[test]
     fn triangles_face_outwards() {
         let mut c = Chunk::empty([0, 0, 0]);
         c.set(0, 0, 0, Voxel::ROCK);
-        let m = mesh_chunk(&c, &palette());
+        let m = mesh_chunk(&c);
         for tri in m.indices.chunks(3) {
             let [a, b, cc] = [0, 1, 2].map(|i| m.positions[tri[i] as usize]);
             let u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
