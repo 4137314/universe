@@ -159,6 +159,41 @@ impl WorldParams {
         }
     }
 
+    /// The nearest street column to `(x, z)` within `radius` (Chebyshev rings),
+    /// or `None` when no city is that close.
+    #[must_use]
+    pub fn street_near(&self, x: i32, z: i32, radius: i32) -> Option<(i32, i32)> {
+        // Streets are `street` (8) wide, so a stride of 4 cannot step over one.
+        const STRIDE: i32 = 4;
+        let is_street = |cx: i32, cz: i32| {
+            matches!(
+                self.column(cx, cz),
+                Column::City {
+                    cell: Cell::Street { lane: false },
+                    ..
+                }
+            )
+        };
+        if is_street(x, z) {
+            return Some((x, z));
+        }
+        for r in (STRIDE..=radius).step_by(STRIDE as usize) {
+            for t in (-r..r).step_by(STRIDE as usize) {
+                for (cx, cz) in [
+                    (x + t, z - r),
+                    (x + r, z + t),
+                    (x - t, z + r),
+                    (x - r, z - t),
+                ] {
+                    if is_street(cx, cz) {
+                        return Some((cx, cz));
+                    }
+                }
+            }
+        }
+        None
+    }
+
     /// Fills a vertical run of cells of one column (used by chunk generation).
     pub(crate) fn column_voxels(&self, x: i32, z: i32, y0: i32, out: &mut [Voxel]) {
         let column = self.column(x, z);
@@ -297,6 +332,19 @@ mod tests {
             "crystal or ground"
         );
         assert_eq!(w.voxel_at(x, h, z), Voxel::SURFACE);
+    }
+
+    #[test]
+    fn street_near_finds_asphalt() {
+        for seed in 1..=8 {
+            let w = WorldParams::new(Seed(seed));
+            let (x, z) = w.street_near(0, 0, 2048).expect("a street within 2 km");
+            assert_eq!(
+                w.voxel_at(x, w.surface_at(x, z), z),
+                Voxel::ASPHALT,
+                "seed {seed}"
+            );
+        }
     }
 
     #[test]

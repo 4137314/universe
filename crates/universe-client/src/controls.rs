@@ -14,8 +14,8 @@ use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use bevy::window::{MonitorSelection, PrimaryWindow, WindowMode};
 use universe_render::{Quality, WorldGen};
 
-const HELP: &str = "F1 help  F3 perf  F4 quality  F11 fullscreen  F12 screenshot\n\
-                    WASD/QE move  mouse look (hold right button)  shift run";
+const HELP: &str = "click capture mouse  Esc release  WASD walk  Space jump  Shift sprint\n\
+                    F1 help  F2 debug fly  F3 perf  F4 quality  F11 fullscreen  F12 screenshot";
 
 #[derive(Debug, Default)]
 pub struct ControlsPlugin;

@@ -14,6 +14,7 @@ path = "src/main.rs"
 
 [dependencies]
 universe-core.workspace = true
+universe-procgen.workspace = true
 universe-render.workspace = true
 universe-net.workspace = true
 bevy.workspace = true
