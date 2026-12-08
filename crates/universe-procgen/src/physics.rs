@@ -76,6 +76,14 @@ fn resolve(body: &mut Body, axis: usize, solid: &impl Fn(i32, i32, i32) -> bool)
     }
 }
 
+/// Whether the body currently overlaps any solid cell.
+#[must_use]
+pub fn overlaps(body: &Body, solid: impl Fn(i32, i32, i32) -> bool) -> bool {
+    let lo = |a: usize| (body.pos[a] - f64::from(body.half[a]) + EPS).floor() as i32;
+    let hi = |a: usize| (body.pos[a] + f64::from(body.half[a]) - EPS).floor() as i32;
+    (lo(0)..=hi(0)).any(|x| (lo(1)..=hi(1)).any(|y| (lo(2)..=hi(2)).any(|z| solid(x, y, z))))
+}
+
 /// Centre of a body of `half_height` standing on the surface of column `(x, z)`.
 #[must_use]
 pub fn spawn_point(world: &WorldParams, x: i32, z: i32, half_height: f32) -> [f64; 3] {
@@ -154,6 +162,17 @@ mod tests {
             );
             assert!((b.pos[0] + f64::from(HALF[0]) - f64::from(origin + 3)).abs() < 1e-3);
         }
+    }
+
+    #[test]
+    fn overlap_detects_embedded_bodies_only() {
+        let resting = body([0.5, 1.0 + f64::from(HALF[1]), 0.5], [0.0; 3]);
+        assert!(
+            !overlaps(&resting, floor),
+            "touching the floor is not overlapping"
+        );
+        let sunk = body([0.5, 0.5 + f64::from(HALF[1]), 0.5], [0.0; 3]);
+        assert!(overlaps(&sunk, floor));
     }
 
     #[test]

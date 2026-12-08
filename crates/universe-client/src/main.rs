@@ -6,8 +6,7 @@ mod network;
 mod player;
 mod settings;
 
-use bevy::camera_controller::free_camera::FreeCameraPlugin;
-use bevy::dev_tools::fps_overlay::{FpsOverlayConfig, FpsOverlayPlugin, FrameTimeGraphConfig};
+use bevy::diagnostic::FrameTimeDiagnosticsPlugin;
 use bevy::prelude::*;
 use bevy::window::{MonitorSelection, PresentMode, WindowMode};
 use clap::Parser;
@@ -58,17 +57,7 @@ fn main() -> AppExit {
             .set(ImagePlugin::default_nearest()),
     )
     .add_plugins((
-        FreeCameraPlugin,
-        FpsOverlayPlugin {
-            config: FpsOverlayConfig {
-                enabled: false,
-                frame_time_graph_config: FrameTimeGraphConfig {
-                    enabled: false,
-                    ..default()
-                },
-                ..default()
-            },
-        },
+        FrameTimeDiagnosticsPlugin::default(),
         PixelCanvasPlugin,
         ChunkStreamingPlugin,
         AtmospherePlugin,

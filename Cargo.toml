@@ -22,10 +22,6 @@ bevy = { version = "0.20.1", default-features = false, features = [
   "3d",
   "ui",
   "png",
-  "bevy_dev_tools",
-  "render_dev_tools",
-  "bevy_camera_controller",
-  "free_camera",
 ] }
 libp2p = { version = "0.57.1" }
 tokio = { version = "1" }

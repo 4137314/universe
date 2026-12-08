@@ -8,7 +8,7 @@
 //! | F11 | toggle borderless fullscreen            |
 //! | F12 | save a screenshot to `screenshots/`     |
 
-use bevy::dev_tools::fps_overlay::FpsOverlayConfig;
+use bevy::diagnostic::{DiagnosticsStore, FrameTimeDiagnosticsPlugin};
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use bevy::window::{MonitorSelection, PrimaryWindow, WindowMode};
@@ -37,17 +37,19 @@ const WARM_UP: f32 = 3.0;
 
 impl Plugin for ControlsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, spawn_help).add_systems(
-            Update,
-            (
-                toggle_help,
-                toggle_perf,
-                cycle_quality,
-                toggle_fullscreen,
-                screenshot,
-                automation,
-            ),
-        );
+        app.add_systems(Startup, (spawn_help, spawn_perf))
+            .add_systems(
+                Update,
+                (
+                    toggle_help,
+                    toggle_perf,
+                    update_perf,
+                    cycle_quality,
+                    toggle_fullscreen,
+                    screenshot,
+                    automation,
+                ),
+            );
     }
 }
 
@@ -74,11 +76,64 @@ fn toggle_help(keys: Res<ButtonInput<KeyCode>>, mut help: Single<&mut Visibility
     }
 }
 
-fn toggle_perf(keys: Res<ButtonInput<KeyCode>>, mut overlay: ResMut<FpsOverlayConfig>) {
+#[derive(Component)]
+struct PerfText;
+
+/// One line of the `F3` overlay.
+#[must_use]
+pub fn perf_line(fps: f64, frame_ms: f64, quality: Quality, pos: Vec3) -> String {
+    format!(
+        "{fps:>5.0} fps {frame_ms:>6.2} ms  {quality:?}  xyz {:.0} {:.0} {:.0}",
+        pos.x, pos.y, pos.z
+    )
+}
+
+fn spawn_perf(mut commands: Commands) {
+    commands.spawn((
+        Text::default(),
+        TextFont {
+            font_size: FontSize::Px(14.0),
+            ..default()
+        },
+        Node {
+            position_type: PositionType::Absolute,
+            top: px(8),
+            left: px(8),
+            ..default()
+        },
+        Visibility::Hidden,
+        PerfText,
+    ));
+}
+
+fn toggle_perf(keys: Res<ButtonInput<KeyCode>>, mut perf: Single<&mut Visibility, With<PerfText>>) {
     if keys.just_pressed(KeyCode::F3) {
-        overlay.enabled = !overlay.enabled;
-        overlay.frame_time_graph_config.enabled = overlay.enabled;
+        perf.toggle_visible_hidden();
     }
+}
+
+fn update_perf(
+    diagnostics: Res<DiagnosticsStore>,
+    quality: Res<Quality>,
+    camera: Single<&Transform, With<universe_render::WorldCamera>>,
+    mut perf: Single<(&mut Text, &Visibility), With<PerfText>>,
+) {
+    let (text, visibility) = &mut *perf;
+    if **visibility == Visibility::Hidden {
+        return;
+    }
+    let read = |path| {
+        diagnostics
+            .get(path)
+            .and_then(bevy::diagnostic::Diagnostic::smoothed)
+            .unwrap_or(0.0)
+    };
+    text.0 = perf_line(
+        read(&FrameTimeDiagnosticsPlugin::FPS),
+        read(&FrameTimeDiagnosticsPlugin::FRAME_TIME),
+        *quality,
+        camera.translation,
+    );
 }
 
 fn cycle_quality(keys: Res<ButtonInput<KeyCode>>, mut quality: ResMut<Quality>) {
@@ -140,5 +195,16 @@ fn automation(
             );
         }
         exit.write(AppExit::Success);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn perf_line_is_compact_and_aligned() {
+        let line = perf_line(59.94, 16.683, Quality::Low, Vec3::new(10.4, 15.0, -3.6));
+        assert_eq!(line, "   60 fps  16.68 ms  Low  xyz 10 15 -4");
     }
 }
