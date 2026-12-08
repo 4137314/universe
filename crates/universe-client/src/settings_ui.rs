@@ -94,6 +94,11 @@ fn entries(s: &Settings, quality: Quality) -> Vec<Entry> {
             value: number(s.sensitivity, 0.1, 3.0, 0.1),
         },
         Entry {
+            key: "volume",
+            help: "master volume",
+            value: number(s.volume, 0.0, 1.0, 0.1),
+        },
+        Entry {
             key: "vsync",
             help: "vertical sync (off: uncapped, for benchmarks)",
             value: Value::Bool(s.vsync),
@@ -123,6 +128,7 @@ fn store(console: &Console, s: &mut Settings, quality: &mut Quality) {
             ("quality", Value::Choice { index, .. }) => *quality = PRESETS[*index],
             ("fov", Value::Number { value, .. }) => s.fov = *value,
             ("sensitivity", Value::Number { value, .. }) => s.sensitivity = *value,
+            ("volume", Value::Number { value, .. }) => s.volume = *value,
             ("vsync", Value::Bool(b)) => s.vsync = *b,
             ("fullscreen", Value::Bool(b)) => s.fullscreen = *b,
             ("perf", Value::Bool(b)) => s.perf = *b,

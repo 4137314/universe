@@ -1,5 +1,6 @@
 //! Universe game client.
 
+mod audio;
 mod avatar;
 mod bench;
 mod combat;
@@ -93,6 +94,7 @@ fn main() -> AppExit {
         crafting::CraftingPlugin,
         dialogue::DialoguePlugin,
         combat::CombatPlugin,
+        audio::AudioPlugin,
         menu::screen::MenuPlugin,
         network::NetworkPlugin::new(&settings),
         settings_ui::SettingsUiPlugin {

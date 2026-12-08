@@ -19,6 +19,10 @@ pub enum Effect {
     Place,
     Hurt,
     Jump,
+    /// A chemical gunshot.
+    Gunshot,
+    /// A coilgun or laser discharge.
+    Discharge,
 }
 
 use std::f32::consts::TAU;
@@ -126,6 +130,18 @@ pub fn effect(effect: Effect, seed: Seed) -> Vec<f32> {
             finish(s, 0.8)
         }
         Effect::Jump => finish(sweep(0.12, 220.0 * jitter, 480.0, 18.0), 0.35),
+        // Muzzle blast: a sharp broadband crack with a short low thump.
+        Effect::Gunshot => {
+            let mut s = burst(&mut rng, 0.35, 0.9 * jitter, 16.0, None);
+            mix(&mut s, &sweep(0.35, 90.0 * jitter, 45.0, 20.0), 0.5);
+            finish(s, 0.9)
+        }
+        // Capacitor discharge: a falling whine with a little hiss.
+        Effect::Discharge => {
+            let mut s = sweep(0.25, 1_800.0 * jitter, 300.0, 10.0);
+            mix(&mut s, &burst(&mut rng, 0.25, 0.3, 30.0, None), 0.15);
+            finish(s, 0.7)
+        }
     }
 }
 
@@ -255,6 +271,8 @@ mod tests {
             Effect::Place,
             Effect::Hurt,
             Effect::Jump,
+            Effect::Gunshot,
+            Effect::Discharge,
         ] {
             let s = effect(e, Seed(1));
             assert!((0.03..=0.6).contains(&secs(&s)), "{e:?} lasts {}", secs(&s));
@@ -270,6 +288,20 @@ mod tests {
         assert_ne!(sand, metal);
         assert_ne!(sand, effect(Effect::Step(Voxel::SAND), Seed(2)));
         assert_eq!(sand, effect(Effect::Step(Voxel::SAND), Seed(1)));
+    }
+
+    #[test]
+    fn gunshots_are_broadband_discharges_are_tonal() {
+        // Zero crossings per second: noise crosses far more often than a tone.
+        let zc = |s: &[f32]| {
+            s.windows(2)
+                .filter(|w| w[0].signum() != w[1].signum())
+                .count() as f32
+                / secs(s)
+        };
+        let bang = effect(Effect::Gunshot, Seed(1));
+        let zap = effect(Effect::Discharge, Seed(1));
+        assert!(zc(&bang) > 2.0 * zc(&zap), "{} vs {}", zc(&bang), zc(&zap));
     }
 
     #[test]

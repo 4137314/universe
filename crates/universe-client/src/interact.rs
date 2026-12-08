@@ -12,10 +12,12 @@ use bevy::prelude::*;
 use bevy::window::{CursorGrabMode, CursorOptions};
 use universe_procgen::matter::{Tool, dig_time, material};
 use universe_procgen::physics::{Hit, overlaps, raycast};
+use universe_procgen::sound::Effect;
 use universe_procgen::voxel::Voxel;
 use universe_render::InWorld;
 use universe_render::{DirtyChunks, WorldCamera, WorldGen};
 
+use crate::audio::Sfx;
 use crate::crafting::CraftingOpen;
 use crate::dialogue::Dialogue;
 use crate::inventory::{Dug, Inventory, SLOTS};
@@ -110,6 +112,7 @@ fn mine_and_place(
     mut dirty: ResMut<DirtyChunks>,
     mut inventory: ResMut<Inventory>,
     mut digging: ResMut<Digging>,
+    mut sfx: ResMut<Sfx>,
     mut was_locked: Local<bool>,
 ) {
     digging.status_left = (digging.status_left - time.delta_secs()).max(0.0);
@@ -177,6 +180,7 @@ fn mine_and_place(
         }
         if let Some(voxel) = inventory.take_selected() {
             world.set(cell, voxel, &mut dirty);
+            sfx.play(Effect::Place);
         }
     }
 }

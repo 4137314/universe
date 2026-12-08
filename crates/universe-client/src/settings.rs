@@ -92,6 +92,8 @@ pub struct Settings {
     pub fov: f32,
     /// Mouse-look multiplier.
     pub sensitivity: f32,
+    /// Master volume, `0..=1`.
+    pub volume: f32,
     /// Show the frame-time overlay at start.
     pub perf: bool,
     /// Suit skin seed.
@@ -112,6 +114,7 @@ impl Default for Settings {
             peers: Vec::new(),
             fov: 70.0,
             sensitivity: 1.0,
+            volume: 0.7,
             perf: false,
             skin: 0,
             keys: std::collections::BTreeMap::new(),

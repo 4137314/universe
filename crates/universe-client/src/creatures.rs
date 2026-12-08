@@ -10,6 +10,7 @@ use universe_procgen::society::Society;
 use universe_render::{InWorld, WorldLoad};
 use universe_render::{Quality, WorldCamera, WorldGen};
 
+use crate::audio::Sfx;
 use crate::dialogue::{Dialogue, Politics};
 use crate::keymap::{Action, Keymap};
 use crate::models::{Gait, animate, spawn_model};
@@ -283,6 +284,7 @@ fn wander(
 #[allow(clippy::too_many_arguments, reason = "Bevy system parameters")]
 fn talk(
     mut commands: Commands,
+    mut sfx: ResMut<Sfx>,
     keys: Res<ButtonInput<KeyCode>>,
     map: Res<Keymap>,
     species: Res<Species>,
@@ -315,6 +317,7 @@ fn talk(
     alien.rng = roll;
     let sentence = Language::utterance(roll);
     let line = lexicon.0.hear(seed.0, language, sentence);
+    sfx.say(seed.0, &line);
     let known = lexicon.0.progress(seed.0) * 100.0;
     let (text, state) = &mut *speech;
     text.0 = format!("{name}: \"{line}\"   [{known:.0}% deciphered]");

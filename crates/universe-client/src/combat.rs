@@ -10,9 +10,11 @@ use bevy::prelude::*;
 use bevy::window::{CursorGrabMode, CursorOptions};
 use universe_procgen::ballistics::{Impact, Sphere, damage, fire};
 use universe_procgen::craft::Item;
-use universe_procgen::society::{Deed, Job};
+use universe_procgen::society::{Deed, Job, Society};
+use universe_procgen::sound::Effect;
 use universe_render::{InWorld, WorldCamera, WorldGen};
 
+use crate::audio::Sfx;
 use crate::crafting::CraftingOpen;
 use crate::creatures::{Alien, STRIKE, Species};
 use crate::dialogue::{Dialogue, Jobs, News, Politics};
@@ -52,6 +54,15 @@ impl Plugin for CombatPlugin {
     }
 }
 
+/// Where a shot's consequences go.
+#[derive(bevy::ecs::system::SystemParam)]
+struct Outcome<'w> {
+    jobs: ResMut<'w, Jobs>,
+    news: ResMut<'w, News>,
+    tracers: ResMut<'w, Tracers>,
+    sfx: ResMut<'w, Sfx>,
+}
+
 #[allow(clippy::too_many_arguments, reason = "Bevy system parameters")]
 fn shoot(
     mut commands: Commands,
@@ -66,11 +77,15 @@ fn shoot(
     mut vitals: ResMut<Vitals>,
     mut aliens: Query<(Entity, &mut Alien, &Transform)>,
     mut politics: Option<ResMut<Politics>>,
-    mut jobs: ResMut<Jobs>,
-    mut news: ResMut<News>,
-    mut tracers: ResMut<Tracers>,
+    mut out: Outcome,
     mut cooldown: Local<f32>,
 ) {
+    let Outcome {
+        jobs,
+        news,
+        tracers,
+        sfx,
+    } = &mut out;
     *cooldown = (*cooldown - time.delta_secs()).max(0.0);
     let Some(Some(Item::Weapon(arm))) = inventory.hotbar.get(inventory.selected).copied() else {
         return;
@@ -96,6 +111,11 @@ fn shoot(
         return;
     }
     *cooldown = weapon.cycle;
+    sfx.play(if weapon.needs_ammo {
+        Effect::Gunshot
+    } else {
+        Effect::Discharge
+    });
     let origin = eye(&player.body);
     let dir = camera.forward().as_vec3();
     let list: Vec<(Entity, Sphere)> = aliens
@@ -142,10 +162,13 @@ fn shoot(
     }
     let faction = alien.species;
     commands.entity(entity).despawn();
-    let Some(politics) = politics.as_mut() else {
-        return;
-    };
-    let society = &mut politics.0;
+    if let Some(politics) = politics.as_mut() {
+        killed(&mut politics.0, faction, jobs, news);
+    }
+}
+
+/// Records a kill: paid if a contract covered it, a crime otherwise.
+fn killed(society: &mut Society, faction: usize, jobs: &mut Jobs, news: &mut News) {
     // A contract on this faction turns the killing into paid work.
     let contract = jobs
         .0
@@ -205,5 +228,41 @@ fn draw_tracers(time: Res<Time>, mut tracers: ResMut<Tracers>, mut gizmos: Gizmo
     for (path, left) in &tracers.0 {
         let alpha = (left / TRACER).clamp(0.0, 1.0);
         gizmos.linestrip(path.iter().copied(), Color::srgba(1.0, 0.85, 0.4, alpha));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use universe_core::Seed;
+
+    fn society() -> Society {
+        Society::generate(Seed(3), &["Ix".into(), "Vash".into(), "Zel".into()])
+    }
+
+    #[test]
+    fn a_contracted_kill_pays_and_closes_the_contract() {
+        let mut s = society();
+        let credits = s.credits;
+        let mut jobs = Jobs(vec![Job::Eliminate {
+            faction: 0,
+            target: 2,
+            reward: 300.0,
+        }]);
+        let mut news = News::default();
+        killed(&mut s, 2, &mut jobs, &mut news);
+        assert!(jobs.0.is_empty());
+        assert!((s.credits - credits - 300.0).abs() < 1e-3);
+        assert!(news.text.contains("contract done"));
+    }
+
+    #[test]
+    fn an_uncontracted_kill_is_murder() {
+        let mut s = society();
+        let mut jobs = Jobs(Vec::new());
+        let mut news = News::default();
+        killed(&mut s, 1, &mut jobs, &mut news);
+        assert!(s.bounty[1] > 0.0, "a bounty is posted");
+        assert!(s.standing[1] < 0.0);
     }
 }

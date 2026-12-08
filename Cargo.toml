@@ -59,6 +59,9 @@ bevy = { version = "0.20.1", default-features = false, features = [
   "bevy_ui_render",
   "bevy_sprite",
   "bevy_sprite_render",
+  # procedural sound, synthesised into in-memory WAV
+  "bevy_audio",
+  "wav",
 ] }
 libp2p = { version = "0.57.1" }
 tokio = { version = "1" }
