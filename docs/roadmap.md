@@ -9,20 +9,27 @@
 - [x] Fee schedule with exact settlement
 - [x] CI on Linux/Windows/macOS, release builds, `nix flake check`
 
-## 0.2: Looks (current)
+## 0.2: Looks
 
 - [x] Parametric PBR texture atlas (panels, concrete, wet asphalt, lit glass, neon)
 - [x] Seeded cyberpunk districts: street grid, towers, neon bands and lane markers
 - [x] HDR night lighting, tonemapping, bloom (medium+), SSAO (high+), tinted fog
-- [x] First-person player with gravity and voxel collision; free camera only on `F2`
+- [x] First-person player with gravity and voxel collision; noclip only on `F2`
+- [x] Planet kinds and biomes (sand, snow, ice, basalt and lava, jungle, crystal fields)
+- [x] Faces hidden by neighbouring chunks are culled; benchmark summary on `--exit-after`
 - [ ] Per-voxel window variation, outline post-process, greedy meshing
-- [ ] Distant-chunk LOD; benchmark scene and frame-time budget per preset (T480 target: 60 fps on `low`)
+- [ ] Distant-chunk LOD; frame-time budget per preset (T480 target: 60 fps on `low`)
 
-## 0.3: Play
+## 0.3: Play (current)
 
-- Digging and placing voxels
-- Inventory, crafting, survival stats
-- Parametric weapons and first combat
+- [x] Mining and placing voxels, 9-slot inventory
+- [x] Health and suit energy, fall and lava damage, respawn
+- [x] HUD: crosshair, vitals, compass, biome, hotbar
+- [x] Vim-style settings console persisted to `settings.toml`
+- [x] Player suits from a skin seed, third person
+- [x] Alien species with body plans and decipherable generated languages
+- [ ] Saving edits to disk; crafting
+- [ ] Parametric weapons and first combat
 
 ## 0.4: Together
 
@@ -32,7 +39,7 @@
 ## 0.5: Universe
 
 - Multiple planets and space travel, parametric vehicles
-- Knowledge graph, alien species and languages, magic
+- Knowledge graph, magic
 
 ## 0.6: Economy (testnet)
 

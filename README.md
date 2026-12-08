@@ -18,6 +18,17 @@ technology.
 - **Parametric everything.** Every asset derives deterministically from a seed
   and parameters (`universe-procgen`), so peers regenerate the world locally
   and only exchange seeds and edits.
+- **Planets and biomes.** Every seed is a planet (temperate, desert, frozen,
+  volcanic, jungle, crystalline) with its own gravity, haze and biomes: sand,
+  snow and ice lakes, basalt with lava, bioluminescent jungles with trees,
+  crystal fields, and neon cyberpunk cities.
+- **Survive and build.** Mine and place voxels, manage health and suit energy,
+  avoid lava and long falls.
+- **Aliens with real languages.** Each species has a body plan and a generated
+  language; words become readable as you hear them, so you decipher them by
+  listening.
+- **Power-user UI.** A vim-style settings console (`:` or `F10`), a frame-time
+  overlay and benchmark mode (`--exit-after` prints avg FPS and p99).
 - **Offline or online.** Single-player needs no network. `--online` joins the
   libp2p network (QUIC/TCP, gossipsub, mDNS on the LAN, explicit `--peer`s).
 - **Player-made economy.** Crafted artifacts, blueprints and discovered
@@ -46,14 +57,31 @@ Useful flags (`universe --help` for all):
 |------|--------|
 | `--seed <u64>` | pick the universe |
 | `--quality low\|medium\|high\|ultra` | canvas size, view distance, shadows |
-| `--fullscreen`, `--no-vsync` | window mode, uncapped frame rate |
+| `--fullscreen`, `--no-vsync`, `--window 1280x720` | window mode, uncapped frame rate, size |
+| `--third-person` | start with the camera behind the player |
 | `--online`, `--peer <multiaddr>` | join the p2p network |
 | `--save-settings` | write the effective settings to `~/.config/universe/settings.toml` |
-| `--screenshot-after <s>`, `--exit-after <s>` | scripted screenshots, benchmarks, smoke tests |
+| `--screenshot-after <s>`, `--exit-after <s>` | scripted screenshots; `--exit-after` also prints a frame-time summary |
 
-In game: click to capture the mouse (`Esc` releases), WASD walk, `Space`
-jump, `Shift` sprint; `F1` help, `F2` debug free camera, `F3` frame-time
-overlay, `F4` cycle quality, `F11` fullscreen, `F12` screenshot.
+In game:
+
+| Keys | Action |
+|------|--------|
+| click / `Esc` | capture / release the mouse |
+| `WASD`, `Space`, `Shift` | walk, jump, sprint (uses suit energy) |
+| `LMB` / `RMB` | mine / place the selected block |
+| `1`-`9`, mouse wheel | select a hotbar slot |
+| `E` | talk to the alien under the crosshair |
+| `F5` | first / third person |
+| `:` or `F10` | settings console |
+| `F1` `F2` `F3` `F4` | help, noclip, frame-time overlay, cycle quality |
+| `F11` `F12` | fullscreen, screenshot |
+
+The settings console uses vim keys: `j`/`k` (with counts, `5j`), `gg`/`G`,
+`h`/`l` to change a value, `Enter` to toggle, `/` to search and `n`/`N`,
+`:set fov=90`, `:set novsync`, `:set perf!`, `:w` to save to
+`settings.toml`, `:q` or `Esc` to close, `ZZ` to save and close, `:e!` to
+restore the values from when it opened.
 
 ## Workspace
 
