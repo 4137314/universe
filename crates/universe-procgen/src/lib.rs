@@ -6,7 +6,9 @@
 
 pub mod biome;
 pub mod city;
+pub mod creature;
 pub mod edits;
+pub mod language;
 pub mod mesh;
 pub mod noise;
 pub mod palette;

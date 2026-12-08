@@ -43,10 +43,12 @@ impl Plugin for InteractPlugin {
 fn aim(
     world: Res<WorldGen>,
     camera: Single<&Transform, With<WorldCamera>>,
+    player: Single<&Player>,
     mut target: ResMut<Target>,
     mut gizmos: Gizmos,
 ) {
-    let origin = camera.translation.as_dvec3().to_array();
+    // Aim from the eyes, not the camera, so third person reaches the same.
+    let origin = crate::player::eye(&player.body).as_dvec3().to_array();
     let dir = camera.forward().as_vec3().to_array();
     target.0 = raycast(origin, dir, REACH, |x, y, z| {
         world.voxel(x, y, z).is_solid()

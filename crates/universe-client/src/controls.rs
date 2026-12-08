@@ -15,7 +15,7 @@ use bevy::window::{MonitorSelection, PrimaryWindow, WindowMode};
 use universe_render::{Quality, WorldGen};
 
 const HELP: &str = "click capture mouse  Esc release  WASD walk  Space jump  Shift sprint\n\
-                    LMB mine  RMB place  1-9/wheel slot  F10 or : settings (vim keys)\n\
+                    LMB mine  RMB place  1-9/wheel slot  E talk  F5 third person  F10 or : settings\n\
                     F1 help  F2 noclip  F3 perf  F4 quality  F11 fullscreen  F12 screenshot";
 
 #[derive(Debug, Default)]

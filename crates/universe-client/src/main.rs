@@ -1,11 +1,14 @@
 //! Universe game client.
 
+mod avatar;
 mod bench;
 mod console;
 mod controls;
+mod creatures;
 mod hud;
 mod interact;
 mod inventory;
+mod models;
 mod network;
 mod player;
 mod settings;
@@ -73,11 +76,14 @@ fn main() -> AppExit {
     .add_plugins((
         interact::InteractPlugin,
         hud::HudPlugin,
+        creatures::CreaturesPlugin,
+        avatar::AvatarPlugin,
         settings_ui::SettingsUiPlugin {
             config: cli.config.clone(),
             open: cli.open_settings,
         },
     ))
+    .insert_resource(avatar::ThirdPerson(cli.third_person))
     .insert_resource(settings.quality)
     .insert_resource(settings.clone())
     .insert_resource(WorldGen::new(Seed(settings.seed)));

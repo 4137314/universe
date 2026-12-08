@@ -57,6 +57,10 @@ pub fn wish_direction(yaw: f32, input: MoveInput) -> Vec3 {
         .normalize_or_zero()
 }
 
+/// The system set that moves the player; cameras and models follow it.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct PlayerMove;
+
 #[derive(Debug, Default)]
 pub struct PlayerPlugin;
 
@@ -64,7 +68,14 @@ impl Plugin for PlayerPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Vitals>()
             .add_systems(PostStartup, spawn)
-            .add_systems(Update, (grab_cursor, toggle_noclip, (look, walk).chain()));
+            .add_systems(
+                Update,
+                (
+                    grab_cursor,
+                    toggle_noclip,
+                    (look, walk).chain().in_set(PlayerMove),
+                ),
+            );
     }
 }
 
@@ -87,7 +98,7 @@ fn spawn(mut commands: Commands, camera: Single<Entity, With<WorldCamera>>, worl
         .insert((Transform::from_translation(eye(&player.body)), player));
 }
 
-fn eye(body: &Body) -> Vec3 {
+pub fn eye(body: &Body) -> Vec3 {
     Vec3::new(
         body.pos[0] as f32,
         body.pos[1] as f32 + EYE,

@@ -43,6 +43,9 @@ pub struct Cli {
     /// Quit after this many seconds (benchmarks, smoke tests).
     #[arg(long, value_name = "SECONDS")]
     pub exit_after: Option<f32>,
+    /// Start in third person (toggle with F5).
+    #[arg(long)]
+    pub third_person: bool,
     /// Start with the settings console open (UI smoke tests).
     #[arg(long, hide = true)]
     pub open_settings: bool,
@@ -77,6 +80,8 @@ pub struct Settings {
     pub sensitivity: f32,
     /// Show the frame-time overlay at start.
     pub perf: bool,
+    /// Suit skin seed.
+    pub skin: u32,
 }
 
 impl Default for Settings {
@@ -92,6 +97,7 @@ impl Default for Settings {
             fov: 70.0,
             sensitivity: 1.0,
             perf: false,
+            skin: 0,
         }
     }
 }
