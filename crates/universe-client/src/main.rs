@@ -1,5 +1,6 @@
 //! Universe game client.
 
+mod bench;
 mod controls;
 mod network;
 mod player;
@@ -76,6 +77,7 @@ fn main() -> AppExit {
     app.insert_resource(controls::Automation {
         screenshot_after: cli.screenshot_after,
         exit_after: cli.exit_after,
+        stats: bench::FrameStats::default(),
     });
     if settings.online {
         app.add_plugins(network::NetworkPlugin::new(&settings));

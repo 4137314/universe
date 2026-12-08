@@ -28,7 +28,12 @@ struct HelpText;
 pub struct Automation {
     pub screenshot_after: Option<f32>,
     pub exit_after: Option<f32>,
+    /// Frame times after the warm-up, reported when `exit_after` fires.
+    pub stats: crate::bench::FrameStats,
 }
+
+/// Seconds ignored at start-up (shader compilation, first chunk wave).
+const WARM_UP: f32 = 3.0;
 
 impl Plugin for ControlsPlugin {
     fn build(&self, app: &mut App) {
@@ -124,7 +129,16 @@ fn automation(
         auto.screenshot_after = None;
         take_screenshot(&mut commands, &time);
     }
+    if auto.exit_after.is_some() && now > WARM_UP {
+        auto.stats.push(time.delta_secs());
+    }
     if auto.exit_after.is_some_and(|t| now >= t) {
+        if let Some(s) = auto.stats.summary() {
+            info!(
+                "benchmark: {} frames, {:.1} fps avg, p99 {:.2} ms, max {:.2} ms",
+                s.frames, s.avg_fps, s.p99_ms, s.max_ms
+            );
+        }
         exit.write(AppExit::Success);
     }
 }
