@@ -1,0 +1,31 @@
+[package]
+name = "universe-net"
+description = "Peer-to-peer networking for Universe on libp2p (gossipsub, mDNS, identify)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+universe-core.workspace = true
+futures.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+tokio = { workspace = true, features = ["rt", "macros", "sync", "time"] }
+libp2p = { workspace = true, features = [
+  "tokio",
+  "tcp",
+  "quic",
+  "noise",
+  "yamux",
+  "gossipsub",
+  "mdns",
+  "identify",
+  "macros",
+  "ed25519",
+] }
+
+[lints]
+workspace = true

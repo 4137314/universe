@@ -1,0 +1,68 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97.1"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/4137314/universe"
+description = "Open source p2p parametric pixel-art 3D sandbox: survival, crafting, exploration and combat"
+publish = false
+
+[workspace.dependencies]
+universe-core = { path = "crates/universe-core" }
+universe-procgen = { path = "crates/universe-procgen" }
+universe-render = { path = "crates/universe-render" }
+universe-net = { path = "crates/universe-net" }
+universe-economy = { path = "crates/universe-economy" }
+
+bevy = { version = "0.20.1", default-features = false, features = [
+  "3d",
+  "ui",
+  "png",
+  "bevy_dev_tools",
+  "render_dev_tools",
+  "bevy_camera_controller",
+  "free_camera",
+] }
+libp2p = { version = "0.57.1" }
+tokio = { version = "1" }
+clap = { version = "4.6", features = ["derive"] }
+serde = { version = "1", features = ["derive"] }
+toml = "1.2"
+thiserror = "2"
+tracing = "0.1"
+futures = "0.3"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+needless_pass_by_value = "allow"
+cast_precision_loss = "allow"
+cast_possible_truncation = "allow"
+cast_sign_loss = "allow"
+cast_possible_wrap = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+many_single_char_names = "allow"             # maths and colour code
+struct_excessive_bools = "allow"             # CLI flags
+
+# Fast iteration: optimise dependencies even in dev builds (Bevy is unusable at opt-level 0).
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+panic = "abort"

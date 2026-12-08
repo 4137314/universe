@@ -1,0 +1,15 @@
+//! Pixel-art 3D rendering.
+//!
+//! The world is drawn by a 3D camera into a low-resolution canvas texture, which
+//! a second camera upscales to the window with nearest-neighbour filtering at an
+//! integer scale. Pixel density therefore stays constant and crisp, and the GPU
+//! cost of the 3D pass scales with the canvas, not the window: that is what lets
+//! the same build run on an integrated Intel GPU and on a modern gaming card.
+
+pub mod chunks;
+pub mod pixel;
+pub mod quality;
+
+pub use chunks::{ChunkStreamingPlugin, WorldGen};
+pub use pixel::{PixelCanvasPlugin, WorldCamera};
+pub use quality::Quality;

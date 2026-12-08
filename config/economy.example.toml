@@ -1,0 +1,7 @@
+# Developer fee schedule. Copy to economy.toml and fill in real core-developer
+# wallet addresses. Without a valid schedule the marketplace stays disabled.
+fee_bps = 100 # 1 %, hard ceiling 500 (5 %)
+
+[[recipients]]
+address = "0x0000000000000000000000000000000000000000" # replace
+weight = 1

@@ -1,0 +1,130 @@
+//! Power-user window controls.
+//!
+//! | Key | Action                                  |
+//! |-----|-----------------------------------------|
+//! | F1  | toggle the key help                     |
+//! | F3  | toggle the FPS / frame-time overlay     |
+//! | F4  | cycle the quality preset at runtime     |
+//! | F11 | toggle borderless fullscreen            |
+//! | F12 | save a screenshot to `screenshots/`     |
+
+use bevy::dev_tools::fps_overlay::FpsOverlayConfig;
+use bevy::prelude::*;
+use bevy::render::view::screenshot::{Screenshot, save_to_disk};
+use bevy::window::{MonitorSelection, PrimaryWindow, WindowMode};
+use universe_render::{Quality, WorldGen};
+
+const HELP: &str = "F1 help  F3 perf  F4 quality  F11 fullscreen  F12 screenshot\n\
+                    WASD/QE move  mouse look (hold right button)  shift run";
+
+#[derive(Debug, Default)]
+pub struct ControlsPlugin;
+
+#[derive(Component)]
+struct HelpText;
+
+/// Timed actions requested on the command line.
+#[derive(Resource, Debug, Default)]
+pub struct Automation {
+    pub screenshot_after: Option<f32>,
+    pub exit_after: Option<f32>,
+}
+
+impl Plugin for ControlsPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(Startup, spawn_help).add_systems(
+            Update,
+            (
+                toggle_help,
+                toggle_perf,
+                cycle_quality,
+                toggle_fullscreen,
+                screenshot,
+                automation,
+            ),
+        );
+    }
+}
+
+fn spawn_help(mut commands: Commands, world: Res<WorldGen>) {
+    commands.spawn((
+        Text::new(format!("{HELP}\nseed {:#x}", world.seed.0)),
+        TextFont {
+            font_size: FontSize::Px(14.0),
+            ..default()
+        },
+        Node {
+            position_type: PositionType::Absolute,
+            bottom: px(8),
+            left: px(8),
+            ..default()
+        },
+        HelpText,
+    ));
+}
+
+fn toggle_help(keys: Res<ButtonInput<KeyCode>>, mut help: Single<&mut Visibility, With<HelpText>>) {
+    if keys.just_pressed(KeyCode::F1) {
+        help.toggle_visible_hidden();
+    }
+}
+
+fn toggle_perf(keys: Res<ButtonInput<KeyCode>>, mut overlay: ResMut<FpsOverlayConfig>) {
+    if keys.just_pressed(KeyCode::F3) {
+        overlay.enabled = !overlay.enabled;
+        overlay.frame_time_graph_config.enabled = overlay.enabled;
+    }
+}
+
+fn cycle_quality(keys: Res<ButtonInput<KeyCode>>, mut quality: ResMut<Quality>) {
+    if keys.just_pressed(KeyCode::F4) {
+        *quality = quality.next();
+        info!("quality preset: {:?}", *quality);
+    }
+}
+
+fn toggle_fullscreen(
+    keys: Res<ButtonInput<KeyCode>>,
+    mut window: Single<&mut Window, With<PrimaryWindow>>,
+) {
+    if keys.just_pressed(KeyCode::F11) {
+        window.mode = match window.mode {
+            WindowMode::Windowed => WindowMode::BorderlessFullscreen(MonitorSelection::Current),
+            _ => WindowMode::Windowed,
+        };
+    }
+}
+
+fn take_screenshot(commands: &mut Commands, time: &Time<Real>) {
+    let path = format!(
+        "screenshots/universe-{:.0}.png",
+        time.elapsed_secs_f64() * 1000.0
+    );
+    let _ = std::fs::create_dir_all("screenshots");
+    info!("screenshot: {path}");
+    commands
+        .spawn(Screenshot::primary_window())
+        .observe(save_to_disk(path));
+}
+
+fn screenshot(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, time: Res<Time<Real>>) {
+    if keys.just_pressed(KeyCode::F12) {
+        take_screenshot(&mut commands, &time);
+    }
+}
+
+fn automation(
+    mut commands: Commands,
+    mut auto: ResMut<Automation>,
+    time: Res<Time<Real>>,
+    mut exit: MessageWriter<AppExit>,
+) {
+    let now = time.elapsed_secs();
+    if auto.screenshot_after.is_some_and(|t| now >= t) {
+        auto.screenshot_after = None;
+        take_screenshot(&mut commands, &time);
+    }
+    if auto.exit_after.is_some_and(|t| now >= t) {
+        exit.write(AppExit::Success);
+    }
+}

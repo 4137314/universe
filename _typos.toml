@@ -1,0 +1,3 @@
+[default.extend-words]
+LOD = "LOD" # level of detail
+iy = "iy"   # integer y coordinate

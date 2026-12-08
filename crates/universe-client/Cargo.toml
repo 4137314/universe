@@ -1,0 +1,25 @@
+[package]
+name = "universe-client"
+description = "The Universe game client"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "universe"
+path = "src/main.rs"
+
+[dependencies]
+universe-core.workspace = true
+universe-render.workspace = true
+universe-net.workspace = true
+bevy.workspace = true
+clap.workspace = true
+serde.workspace = true
+toml.workspace = true
+
+[lints]
+workspace = true

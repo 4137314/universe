@@ -1,0 +1,19 @@
+[package]
+name = "universe-render"
+description = "Pixel-art 3D rendering for Universe: low-resolution canvas, quality presets, voxel chunk streaming"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+universe-core.workspace = true
+universe-procgen.workspace = true
+bevy.workspace = true
+serde.workspace = true
+clap.workspace = true
+
+[lints]
+workspace = true
