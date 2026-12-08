@@ -2,6 +2,7 @@
 //! post-processing each quality preset can afford.
 
 use bevy::camera::Hdr;
+use bevy::core_pipeline::prepass::{DepthPrepass, NormalPrepass};
 use bevy::core_pipeline::tonemapping::Tonemapping;
 use bevy::light::CascadeShadowConfigBuilder;
 use bevy::pbr::ScreenSpaceAmbientOcclusion;
@@ -108,7 +109,9 @@ fn apply_quality(
     if quality.ssao() {
         cam.insert(ScreenSpaceAmbientOcclusion::default());
     } else {
-        cam.remove::<ScreenSpaceAmbientOcclusion>();
+        // SSAO pulls in depth and normal prepasses; drop them too, or cheaper
+        // presets keep paying for two extra geometry passes.
+        cam.remove::<(ScreenSpaceAmbientOcclusion, DepthPrepass, NormalPrepass)>();
     }
     moon.shadow_maps_enabled = quality.shadows();
     let far = (quality.view_radius() * 32) as f32;
@@ -116,4 +119,31 @@ fn apply_quality(
         start: far * 0.35,
         end: far,
     };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn leaving_ssao_presets_drops_its_prepasses() {
+        let mut app = App::new();
+        app.add_systems(Update, apply_quality)
+            .insert_resource(Quality::Ultra);
+        let camera = app
+            .world_mut()
+            .spawn((WorldCamera, DistanceFog::default()))
+            .id();
+        app.world_mut().spawn((DirectionalLight::default(), Moon));
+
+        app.update();
+        assert!(app.world().entity(camera).contains::<DepthPrepass>());
+
+        *app.world_mut().resource_mut::<Quality>() = Quality::Low;
+        app.update();
+        let cam = app.world().entity(camera);
+        assert!(!cam.contains::<ScreenSpaceAmbientOcclusion>());
+        assert!(!cam.contains::<DepthPrepass>() && !cam.contains::<NormalPrepass>());
+        assert!(!cam.contains::<Bloom>());
+    }
 }

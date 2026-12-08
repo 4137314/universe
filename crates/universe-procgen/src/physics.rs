@@ -8,8 +8,9 @@ use crate::city::WorldParams;
 /// A moving axis-aligned box.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Body {
-    /// Centre of the box.
-    pub pos: [f32; 3],
+    /// Centre of the box, in f64: f32 loses the sub-millimetre contact
+    /// tolerance a few thousand voxels from the origin.
+    pub pos: [f64; 3],
     pub vel: [f32; 3],
     /// Half extents.
     pub half: [f32; 3],
@@ -20,7 +21,7 @@ pub struct Body {
 /// Largest move along one axis per sub-step; below one voxel, so nothing tunnels.
 const MAX_SUBSTEP: f32 = 0.25;
 /// Tolerance that keeps a box resting exactly on a face from overlapping it.
-const EPS: f32 = 1e-4;
+const EPS: f64 = 1e-4;
 
 /// Advances a body by `dt` seconds under `gravity`, sliding along solid cells.
 /// Axes are resolved separately (Y first), so the body slides along walls.
@@ -35,7 +36,7 @@ pub fn step(body: &mut Body, dt: f32, gravity: f32, solid: impl Fn(i32, i32, i32
             if body.vel[axis] == 0.0 {
                 continue;
             }
-            body.pos[axis] += delta[axis] / substeps as f32;
+            body.pos[axis] += f64::from(delta[axis] / substeps as f32);
             resolve(body, axis, &solid);
         }
     }
@@ -43,8 +44,8 @@ pub fn step(body: &mut Body, dt: f32, gravity: f32, solid: impl Fn(i32, i32, i32
 
 /// Pushes the body out of any solid cell it overlaps along `axis`.
 fn resolve(body: &mut Body, axis: usize, solid: &impl Fn(i32, i32, i32) -> bool) {
-    let lo = |a: usize| (body.pos[a] - body.half[a] + EPS).floor() as i32;
-    let hi = |a: usize| (body.pos[a] + body.half[a] - EPS).floor() as i32;
+    let lo = |a: usize| (body.pos[a] - f64::from(body.half[a]) + EPS).floor() as i32;
+    let hi = |a: usize| (body.pos[a] + f64::from(body.half[a]) - EPS).floor() as i32;
     let moving_up = body.vel[axis] > 0.0;
     let mut hit: Option<i32> = None;
     for x in lo(0)..=hi(0) {
@@ -62,10 +63,11 @@ fn resolve(body: &mut Body, axis: usize, solid: &impl Fn(i32, i32, i32) -> bool)
         }
     }
     if let Some(cell) = hit {
+        let half = f64::from(body.half[axis]);
         body.pos[axis] = if moving_up {
-            cell as f32 - body.half[axis]
+            f64::from(cell) - half
         } else {
-            (cell + 1) as f32 + body.half[axis]
+            f64::from(cell + 1) + half
         };
         if axis == 1 && !moving_up {
             body.grounded = true;
@@ -76,9 +78,13 @@ fn resolve(body: &mut Body, axis: usize, solid: &impl Fn(i32, i32, i32) -> bool)
 
 /// Centre of a body of `half_height` standing on the surface of column `(x, z)`.
 #[must_use]
-pub fn spawn_point(world: &WorldParams, x: i32, z: i32, half_height: f32) -> [f32; 3] {
-    let feet = (world.surface_at(x, z) + 1) as f32;
-    [x as f32 + 0.5, feet + half_height, z as f32 + 0.5]
+pub fn spawn_point(world: &WorldParams, x: i32, z: i32, half_height: f32) -> [f64; 3] {
+    let feet = f64::from(world.surface_at(x, z) + 1);
+    [
+        f64::from(x) + 0.5,
+        feet + f64::from(half_height),
+        f64::from(z) + 0.5,
+    ]
 }
 
 #[cfg(test)]
@@ -88,7 +94,7 @@ mod tests {
 
     const HALF: [f32; 3] = [0.3, 0.9, 0.3];
 
-    fn body(pos: [f32; 3], vel: [f32; 3]) -> Body {
+    fn body(pos: [f64; 3], vel: [f32; 3]) -> Body {
         Body {
             pos,
             vel,
@@ -110,25 +116,44 @@ mod tests {
         assert!(b.grounded);
         assert!(b.vel[1].abs() < f32::EPSILON);
         assert!(
-            (b.pos[1] - HALF[1] - 1.0).abs() < 1e-3,
+            (b.pos[1] - f64::from(HALF[1]) - 1.0).abs() < 1e-3,
             "feet at {}",
-            b.pos[1] - HALF[1]
+            b.pos[1] - f64::from(HALF[1])
         );
     }
 
     #[test]
     fn walls_block() {
         let wall = |x: i32, y: i32, _z: i32| y < 1 || x >= 3;
-        let mut b = body([0.5, 1.0 + HALF[1], 0.5], [5.0, 0.0, 0.0]);
+        let mut b = body([0.5, 1.0 + f64::from(HALF[1]), 0.5], [5.0, 0.0, 0.0]);
         for _ in 0..120 {
             b.vel[0] = 5.0;
             step(&mut b, 1.0 / 60.0, 24.0, wall);
         }
         assert!(
-            (b.pos[0] + HALF[0] - 3.0).abs() < 1e-3,
+            (b.pos[0] + f64::from(HALF[0]) - 3.0).abs() < 1e-3,
             "right face at {}",
-            b.pos[0] + HALF[0]
+            b.pos[0] + f64::from(HALF[0])
         );
+    }
+
+    #[test]
+    fn walls_block_far_from_origin() {
+        for origin in [3000, 20_000] {
+            let wall = move |x: i32, y: i32, _z: i32| y < 1 || x >= origin + 3;
+            let start = f64::from(origin) + 0.5;
+            let mut b = body([start, 1.0 + f64::from(HALF[1]), 0.5], [5.0, 0.0, 0.0]);
+            for _ in 0..240 {
+                b.vel[0] = 5.0;
+                step(&mut b, 1.0 / 60.0, 24.0, wall);
+            }
+            let feet = b.pos[1] - f64::from(HALF[1]);
+            assert!(
+                (feet - 1.0).abs() < 1e-3,
+                "climbed the wall at {origin}: feet {feet}"
+            );
+            assert!((b.pos[0] + f64::from(HALF[0]) - f64::from(origin + 3)).abs() < 1e-3);
+        }
     }
 
     #[test]
@@ -137,9 +162,9 @@ mod tests {
         let mut b = body([0.5, 3.0, 0.5], [0.0, -200.0, 0.0]);
         step(&mut b, 0.5, 24.0, thin);
         assert!(
-            b.pos[1] - HALF[1] >= 1.0 - 1e-3,
+            b.pos[1] - f64::from(HALF[1]) >= 1.0 - 1e-3,
             "fell through: feet at {}",
-            b.pos[1] - HALF[1]
+            b.pos[1] - f64::from(HALF[1])
         );
         assert!(b.grounded);
     }
@@ -149,8 +174,8 @@ mod tests {
         for seed in 1..=8 {
             let w = WorldParams::new(Seed(seed));
             let p = spawn_point(&w, 0, 0, HALF[1]);
-            let feet = (p[1] - HALF[1]).floor() as i32;
-            for y in feet..=(p[1] + HALF[1]).floor() as i32 {
+            let feet = (p[1] - f64::from(HALF[1])).floor() as i32;
+            for y in feet..=(p[1] + f64::from(HALF[1])).floor() as i32 {
                 assert!(
                     !w.voxel_at(0, y, 0).is_solid(),
                     "seed {seed}: body overlaps y={y}"

@@ -7,3 +7,4 @@
 *.wallet
 /economy.toml
 /screenshots/
+/.superpowers/

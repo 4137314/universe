@@ -63,7 +63,11 @@ fn spawn(mut commands: Commands, camera: Single<Entity, With<WorldCamera>>, worl
 }
 
 fn eye(body: &Body) -> Vec3 {
-    Vec3::new(body.pos[0], body.pos[1] + EYE, body.pos[2])
+    Vec3::new(
+        body.pos[0] as f32,
+        body.pos[1] as f32 + EYE,
+        body.pos[2] as f32,
+    )
 }
 
 fn grab_cursor(
@@ -146,7 +150,7 @@ fn toggle_debug_fly(
     if *flying {
         commands.entity(*entity).remove::<FreeCamera>();
         let t = transform.translation;
-        player.body.pos = [t.x, t.y - EYE, t.z];
+        player.body.pos = [f64::from(t.x), f64::from(t.y - EYE), f64::from(t.z)];
         player.body.vel = [0.0; 3];
         let (yaw, pitch, _) = transform.rotation.to_euler(EulerRot::YXZ);
         player.yaw = yaw;

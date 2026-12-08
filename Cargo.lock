@@ -7416,6 +7416,7 @@ dependencies = [
  "toml",
  "universe-core",
  "universe-net",
+ "universe-procgen",
  "universe-render",
 ]
 
