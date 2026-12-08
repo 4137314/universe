@@ -8,5 +8,6 @@ pub mod city;
 pub mod mesh;
 pub mod noise;
 pub mod palette;
+pub mod physics;
 pub mod texture;
 pub mod voxel;
