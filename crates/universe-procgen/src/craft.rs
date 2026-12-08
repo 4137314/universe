@@ -55,6 +55,10 @@ pub enum Item {
     Weapon(Arm),
     /// Cartridges for chemical guns.
     Ammo,
+    /// Dried algae ration.
+    Ration,
+    /// Flask of filtered water.
+    Flask,
 }
 
 impl Item {
@@ -66,14 +70,19 @@ impl Item {
             Item::Block(v) => format!("block:{}", v.0),
             Item::Weapon(a) => format!("weapon:{}", a.id()),
             Item::Ammo => "ammo".to_owned(),
+            Item::Ration => "ration".to_owned(),
+            Item::Flask => "flask".to_owned(),
         }
     }
 
     /// Parses [`Item::id`]; `None` for anything unknown.
     #[must_use]
     pub fn parse(id: &str) -> Option<Item> {
-        if id == "ammo" {
-            return Some(Item::Ammo);
+        match id {
+            "ammo" => return Some(Item::Ammo),
+            "ration" => return Some(Item::Ration),
+            "flask" => return Some(Item::Flask),
+            _ => {}
         }
         if let Some(name) = id.strip_prefix("weapon:") {
             return Arm::ALL
@@ -97,6 +106,8 @@ impl Item {
             Item::Tool(t) => t.name().to_owned(),
             Item::Weapon(a) => a.weapon().name.to_owned(),
             Item::Ammo => "cartridges".to_owned(),
+            Item::Ration => "algae ration".to_owned(),
+            Item::Flask => "water flask".to_owned(),
             Item::Block(v) => crate::matter::material(v)
                 .map_or_else(|| format!("block {}", v.0), |m| m.name.to_owned()),
         }
@@ -190,6 +201,21 @@ pub fn recipes() -> Vec<Recipe> {
         count: 20,
         station: Station::Furnace,
         inputs: vec![(Copper, 0.1), (Iron, 0.12), (Carbon, 0.02)],
+    });
+    // Spirulina grown in a culture tank on the bench: ~150 g dry from
+    // carbon (as CO2) and water; 600 kcal.
+    out.push(Recipe {
+        output: Item::Ration,
+        count: 1,
+        station: Station::Workbench,
+        inputs: vec![(Carbon, 0.15), (Resource::Water, 0.6)],
+    });
+    // Half a litre through a cloth-and-charcoal filter.
+    out.push(Recipe {
+        output: Item::Flask,
+        count: 1,
+        station: Station::Hand,
+        inputs: vec![(Resource::Water, 0.5), (Carbon, 0.01)],
     });
     // Building blocks cost what digging them yields.
     for (block, station) in [
@@ -500,7 +526,11 @@ mod tests {
                         Item::Block(Voxel::WORKBENCH) => stations.push(Station::Workbench),
                         Item::Block(Voxel::FURNACE) => stations.push(Station::Furnace),
                         Item::Block(Voxel::FABRICATOR) => stations.push(Station::Fabricator),
-                        Item::Block(_) | Item::Weapon(_) | Item::Ammo => {}
+                        Item::Block(_)
+                        | Item::Weapon(_)
+                        | Item::Ammo
+                        | Item::Ration
+                        | Item::Flask => {}
                     }
                 }
             }

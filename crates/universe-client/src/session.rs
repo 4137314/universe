@@ -15,6 +15,7 @@ use crate::creatures::Lexicon;
 use crate::dialogue::Politics;
 use crate::inventory::Inventory;
 use crate::keymap::{Action, Keymap};
+use crate::needs::Needs;
 use crate::player::Player;
 use crate::save::{self, PlayerState, WorldState};
 use crate::vitals::Vitals;
@@ -94,11 +95,13 @@ pub fn begin(commands: &mut Commands, name: &str, seed: u64, dir: Option<PathBuf
     });
 }
 
+#[allow(clippy::too_many_arguments, reason = "Bevy system parameters")]
 fn restore(
     mut commands: Commands,
     pending: Res<Pending>,
     player: Option<Single<&mut Player>>,
     mut vitals: ResMut<Vitals>,
+    mut needs: ResMut<Needs>,
     mut inventory: ResMut<Inventory>,
     mut lexicon: ResMut<Lexicon>,
     politics: Option<ResMut<Politics>>,
@@ -114,6 +117,8 @@ fn restore(
     player.eye_y = f32::NAN;
     vitals.health = s.player.health;
     vitals.energy = s.player.energy;
+    needs.food = s.player.food;
+    needs.water = s.player.water;
     *inventory = Inventory::from_saved(&s.inventory);
     lexicon.0 = universe_procgen::language::Knowledge::from_entries(&s.lexicon);
     if let (Some(mut politics), Some(saved)) = (politics, &s.society) {
@@ -130,6 +135,7 @@ fn snapshot(
     session: &Session,
     player: &Player,
     vitals: Vitals,
+    needs: Needs,
     inventory: &Inventory,
     lexicon: &Lexicon,
     politics: Option<&Politics>,
@@ -146,6 +152,8 @@ fn snapshot(
             pitch: player.pitch,
             health: vitals.health,
             energy: vitals.energy,
+            food: needs.food,
+            water: needs.water,
         },
         inventory: inventory.to_saved(),
         lexicon: lexicon.0.entries(),
@@ -160,6 +168,7 @@ struct Saver<'w, 's> {
     world: Res<'w, WorldGen>,
     player: Option<Single<'w, 's, &'static Player>>,
     vitals: Res<'w, Vitals>,
+    needs: Res<'w, Needs>,
     inventory: Res<'w, Inventory>,
     lexicon: Res<'w, Lexicon>,
     politics: Option<Res<'w, Politics>>,
@@ -179,6 +188,7 @@ impl Saver<'_, '_> {
             session,
             player,
             *self.vitals,
+            *self.needs,
             &self.inventory,
             &self.lexicon,
             self.politics.as_deref(),

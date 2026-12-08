@@ -149,6 +149,8 @@ mod tests {
                 pitch: 0.0,
                 health: 100.0,
                 energy: 100.0,
+                food: 100.0,
+                water: 100.0,
             },
             inventory: crate::inventory::SavedInventory::default(),
             lexicon: Vec::new(),

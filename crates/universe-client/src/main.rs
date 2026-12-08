@@ -16,6 +16,7 @@ mod keymap;
 mod menu;
 mod models;
 mod movement;
+mod needs;
 mod network;
 mod player;
 mod save;
@@ -95,6 +96,7 @@ fn main() -> AppExit {
         dialogue::DialoguePlugin,
         combat::CombatPlugin,
         audio::AudioPlugin,
+        needs::NeedsPlugin,
         menu::screen::MenuPlugin,
         network::NetworkPlugin::new(&settings),
         settings_ui::SettingsUiPlugin {

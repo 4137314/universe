@@ -34,6 +34,10 @@ struct HealthFill;
 #[derive(Component)]
 struct EnergyFill;
 
+/// Food and water reserves.
+#[derive(Component)]
+struct NeedFill(bool);
+
 #[derive(Component)]
 struct CompassText;
 
@@ -56,7 +60,16 @@ impl Plugin for HudPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(WorldReady, spawn).add_systems(
             Update,
-            (vitals, heading, hotbar, damage_flash, dig_line, status_line).in_set(InWorld),
+            (
+                vitals,
+                needs,
+                heading,
+                hotbar,
+                damage_flash,
+                dig_line,
+                status_line,
+            )
+                .in_set(InWorld),
         );
     }
 }
@@ -186,7 +199,15 @@ fn spawn_vitals(commands: &mut Commands) {
                 ..default()
             })
             .with_children(|row| {
-                row.spawn((Text::new(label), font(12.0), TextColor(color)));
+                row.spawn((
+                    Text::new(label),
+                    font(12.0),
+                    TextColor(color),
+                    Node {
+                        width: px(26),
+                        ..default()
+                    },
+                ));
                 row.spawn((
                     Node {
                         width: px(160),
@@ -216,6 +237,10 @@ fn spawn_vitals(commands: &mut Commands) {
     commands.entity(health).insert(HealthFill);
     let energy = fill(commands, CYAN);
     commands.entity(energy).insert(EnergyFill);
+    let food = fill(commands, Color::srgb(0.95, 0.65, 0.2));
+    commands.entity(food).insert(NeedFill(false));
+    let water = fill(commands, Color::srgb(0.3, 0.55, 1.0));
+    commands.entity(water).insert(NeedFill(true));
     commands
         .spawn((
             Node {
@@ -232,6 +257,8 @@ fn spawn_vitals(commands: &mut Commands) {
         .with_children(|p| {
             bar(p, "HP", HEALTH, health);
             bar(p, "EN", CYAN, energy);
+            bar(p, "FD", Color::srgb(0.95, 0.65, 0.2), food);
+            bar(p, "H2O", Color::srgb(0.3, 0.55, 1.0), water);
         });
 }
 
@@ -332,6 +359,14 @@ fn spawn_flash(commands: &mut Commands) {
     ));
 }
 
+fn needs(n: Res<crate::needs::Needs>, mut fills: Query<(&mut Node, &NeedFill)>) {
+    if n.is_changed() {
+        for (mut node, water) in &mut fills {
+            node.width = percent(if water.0 { n.water } else { n.food });
+        }
+    }
+}
+
 fn vitals(
     v: Res<Vitals>,
     mut health: Single<&mut Node, (With<HealthFill>, Without<EnergyFill>)>,
@@ -407,6 +442,14 @@ fn hotbar(
             None => String::new(),
             Some(Item::Tool(t)) => tool_glyph(t).to_owned(),
             Some(Item::Weapon(a)) => a.id()[..3].to_uppercase(),
+            Some(item @ (Item::Ration | Item::Flask | Item::Ammo)) => {
+                let tag = match item {
+                    Item::Ration => "FD",
+                    Item::Flask => "H2O",
+                    _ => "AM",
+                };
+                format!("{tag} {}", inventory.cargo.count(item))
+            }
             Some(item) => inventory.cargo.count(item).to_string(),
         };
     }

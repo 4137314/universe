@@ -38,6 +38,14 @@ pub struct PlayerState {
     pub pitch: f32,
     pub health: f32,
     pub energy: f32,
+    #[serde(default = "full")]
+    pub food: f32,
+    #[serde(default = "full")]
+    pub water: f32,
+}
+
+fn full() -> f32 {
+    100.0
 }
 
 /// Why a world could not be loaded or saved.
@@ -154,6 +162,8 @@ mod tests {
                 pitch: -0.1,
                 health: 80.0,
                 energy: 55.5,
+                food: 100.0,
+                water: 100.0,
             },
             inventory: crate::inventory::SavedInventory {
                 resources: vec![("iron".into(), 2.5)],
