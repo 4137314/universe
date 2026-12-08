@@ -60,6 +60,31 @@ impl Inventory {
         self.counts.get(usize::from(voxel.0)).copied().unwrap_or(0)
     }
 
+    /// Counts per material id and hotbar material ids, for saving.
+    #[must_use]
+    pub fn to_parts(&self) -> (Vec<u32>, Vec<u8>) {
+        (
+            self.counts.to_vec(),
+            self.hotbar.iter().map(|v| v.0).collect(),
+        )
+    }
+
+    /// Rebuilds from [`Inventory::to_parts`], clamping anything out of range.
+    #[must_use]
+    pub fn from_parts(counts: &[u32], hotbar: &[u8]) -> Self {
+        let mut inv = Self::default();
+        for (slot, &n) in inv.counts.iter_mut().zip(counts) {
+            *slot = n.min(STACK);
+        }
+        for (slot, &id) in inv.hotbar.iter_mut().zip(hotbar) {
+            let v = Voxel(id);
+            if usize::from(id) < MATERIALS && v != Voxel::LAVA {
+                *slot = v;
+            }
+        }
+        inv
+    }
+
     /// Moves the selection by `delta` slots, wrapping around.
     pub fn scroll(&mut self, delta: i32) {
         self.selected = (self.selected as i32 + delta).rem_euclid(SLOTS as i32) as usize;
@@ -119,5 +144,21 @@ mod tests {
         assert_eq!(inv.selected, SLOTS - 1);
         inv.scroll(2);
         assert_eq!(inv.selected, 1);
+    }
+
+    #[test]
+    fn inventory_round_trips_and_rejects_junk() {
+        let mut inv = Inventory::default();
+        inv.add(Voxel::ROCK);
+        inv.add(Voxel::ROCK);
+        inv.add(Voxel::NEON);
+        let (counts, hotbar) = inv.to_parts();
+        let back = Inventory::from_parts(&counts, &hotbar);
+        assert_eq!(back.count(Voxel::ROCK), 2);
+        assert_eq!(back.count(Voxel::NEON), 1);
+        assert_eq!(back.hotbar, inv.hotbar);
+        let junk = Inventory::from_parts(&[u32::MAX; 40], &[255; 20]);
+        assert_eq!(junk.count(Voxel::ROCK), STACK);
+        assert!(junk.hotbar.iter().all(|&v| v == Voxel::AIR));
     }
 }

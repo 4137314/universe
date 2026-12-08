@@ -7,6 +7,7 @@ use bevy::prelude::*;
 use universe_procgen::biome::Biome;
 use universe_procgen::voxel::Voxel;
 use universe_render::{AtlasImage, WorldGen};
+use universe_render::{InWorld, WorldReady};
 
 use crate::inventory::{Inventory, SLOTS};
 use crate::player::Player;
@@ -47,8 +48,10 @@ struct DamageFlash {
 
 impl Plugin for HudPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(PostStartup, spawn)
-            .add_systems(Update, (vitals, heading, hotbar, damage_flash));
+        app.add_systems(WorldReady, spawn).add_systems(
+            Update,
+            (vitals, heading, hotbar, damage_flash).in_set(InWorld),
+        );
     }
 }
 

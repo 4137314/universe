@@ -8,10 +8,12 @@
 
 pub mod atmosphere;
 pub mod chunks;
+pub mod lifecycle;
 pub mod pixel;
 pub mod quality;
 
 pub use atmosphere::AtmospherePlugin;
 pub use chunks::{AtlasImage, ChunkStreamingPlugin, DirtyChunks, WorldGen};
+pub use lifecycle::{InWorld, WorldLifecyclePlugin, WorldLoad, WorldLoaded, WorldReady};
 pub use pixel::{PixelCanvasPlugin, WorldCamera};
 pub use quality::Quality;

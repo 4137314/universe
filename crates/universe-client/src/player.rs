@@ -6,8 +6,10 @@ use bevy::prelude::*;
 use bevy::window::{CursorGrabMode, CursorOptions};
 use universe_procgen::physics::{Body, overlaps, spawn_point, step_climbing};
 use universe_procgen::voxel::Voxel;
+use universe_render::{InWorld, WorldReady};
 use universe_render::{WorldCamera, WorldGen};
 
+use crate::keymap::{Action, Keymap};
 use crate::movement::{JumpTimers, accelerate};
 use crate::settings::Settings;
 use crate::settings_ui::ConsoleOpen;
@@ -76,14 +78,15 @@ pub struct PlayerPlugin;
 impl Plugin for PlayerPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Vitals>()
-            .add_systems(PostStartup, spawn)
+            .add_systems(WorldReady, spawn)
             .add_systems(
                 Update,
                 (
                     grab_cursor,
                     toggle_noclip,
                     (look, walk).chain().in_set(PlayerMove),
-                ),
+                )
+                    .in_set(InWorld),
             );
     }
 }
@@ -151,6 +154,7 @@ fn look(
 fn walk(
     time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
+    map: Res<Keymap>,
     world: Res<WorldGen>,
     console: Option<Res<ConsoleOpen>>,
     mut vitals: ResMut<Vitals>,
@@ -161,19 +165,19 @@ fn walk(
     let player: &mut Player = player;
     let held = |k| console.is_none() && keys.pressed(k);
     let input = MoveInput {
-        forward: held(KeyCode::KeyW),
-        back: held(KeyCode::KeyS),
-        left: held(KeyCode::KeyA),
-        right: held(KeyCode::KeyD),
+        forward: held(map.key(Action::Forward)),
+        back: held(map.key(Action::Back)),
+        left: held(map.key(Action::Left)),
+        right: held(map.key(Action::Right)),
     };
     let dt = time.delta_secs().min(MAX_DT);
     let wish = wish_direction(player.yaw, input);
-    let sprint = held(KeyCode::ShiftLeft) && wish != Vec3::ZERO;
+    let sprint = held(map.key(Action::Sprint)) && wish != Vec3::ZERO;
     let noclip = player.noclip;
     let body = &mut player.body;
     if noclip {
-        let vertical = f32::from(u8::from(held(KeyCode::Space)))
-            - f32::from(u8::from(held(KeyCode::ControlLeft)));
+        let vertical = f32::from(u8::from(held(map.key(Action::Jump))))
+            - f32::from(u8::from(held(map.key(Action::Descend))));
         let speed = if sprint { FLY * 4.0 } else { FLY };
         let v = (wish + Vec3::Y * vertical) * speed * dt;
         body.vel = [0.0; 3];
@@ -195,7 +199,7 @@ fn walk(
         if player.jump.tick(
             dt,
             body.grounded,
-            keys.just_pressed(KeyCode::Space) && console.is_none(),
+            keys.just_pressed(map.key(Action::Jump)) && console.is_none(),
         ) {
             body.vel[1] = JUMP;
             body.grounded = false;
@@ -242,10 +246,11 @@ fn touches(body: &Body, world: &WorldGen, material: Voxel) -> bool {
 /// surface of its column instead of letting collision push it out.
 fn toggle_noclip(
     keys: Res<ButtonInput<KeyCode>>,
+    map: Res<Keymap>,
     world: Res<WorldGen>,
     mut player: Single<&mut Player>,
 ) {
-    if !keys.just_pressed(KeyCode::F2) {
+    if !keys.just_pressed(map.key(Action::Noclip)) {
         return;
     }
     player.noclip = !player.noclip;

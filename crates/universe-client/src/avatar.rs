@@ -4,8 +4,10 @@ use bevy::prelude::*;
 use universe_core::Seed;
 use universe_procgen::creature::player_skin;
 use universe_procgen::physics::raycast;
+use universe_render::{InWorld, WorldReady};
 use universe_render::{WorldCamera, WorldGen};
 
+use crate::keymap::{Action, Keymap};
 use crate::models::{Gait, spawn_model};
 use crate::player::{Player, PlayerMove, eye};
 use crate::settings::Settings;
@@ -28,8 +30,11 @@ pub struct AvatarPlugin;
 impl Plugin for AvatarPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<ThirdPerson>()
-            .add_systems(PostStartup, spawn)
-            .add_systems(Update, (toggle, reskin, follow.after(PlayerMove)));
+            .add_systems(WorldReady, spawn)
+            .add_systems(
+                Update,
+                (toggle, reskin, follow.after(PlayerMove)).in_set(InWorld),
+            );
     }
 }
 
@@ -55,8 +60,8 @@ fn spawn(
     spawn_avatar(&mut commands, settings.skin, &mut meshes, &mut materials);
 }
 
-fn toggle(keys: Res<ButtonInput<KeyCode>>, mut third: ResMut<ThirdPerson>) {
-    if keys.just_pressed(KeyCode::F5) {
+fn toggle(keys: Res<ButtonInput<KeyCode>>, map: Res<Keymap>, mut third: ResMut<ThirdPerson>) {
+    if keys.just_pressed(map.key(Action::ThirdPerson)) {
         third.0 = !third.0;
     }
 }

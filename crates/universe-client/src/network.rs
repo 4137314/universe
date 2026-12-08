@@ -1,8 +1,10 @@
 //! Bridges the p2p network thread into the ECS.
 
 use bevy::prelude::*;
+use universe_net::protocol::world_topic;
 use universe_net::{NetCommand, NetConfig, NetEvent, NetHandle};
 
+use crate::session::Session;
 use crate::settings::Settings;
 
 #[derive(Debug)]
@@ -40,16 +42,35 @@ impl Network {
     }
 }
 
+/// How to connect, kept until a world is chosen online.
+#[derive(Resource, Debug, Clone)]
+struct Config(NetConfig);
+
 impl Plugin for NetworkPlugin {
     fn build(&self, app: &mut App) {
-        match NetHandle::spawn(self.config.clone()) {
-            Ok(handle) => {
-                info!("p2p online as {}", handle.local_peer_id());
-                app.insert_resource(Network { handle, peers: 0 })
-                    .add_systems(Update, poll_network);
-            }
-            Err(e) => warn!("p2p unavailable, playing offline: {e}"),
+        app.insert_resource(Config(self.config.clone()))
+            .add_systems(
+                Update,
+                (
+                    connect.run_if(resource_added::<Session>),
+                    poll_network.run_if(resource_exists::<Network>),
+                ),
+            );
+    }
+}
+
+/// Joins the network when an online session starts, on the world's topic.
+fn connect(mut commands: Commands, session: Res<Session>, config: Res<Config>) {
+    if !session.online {
+        return;
+    }
+    match NetHandle::spawn(config.0.clone()) {
+        Ok(handle) => {
+            info!("p2p online as {}", handle.local_peer_id());
+            handle.send(NetCommand::Subscribe(world_topic(session.seed)));
+            commands.insert_resource(Network { handle, peers: 0 });
         }
+        Err(e) => warn!("p2p unavailable, playing offline: {e}"),
     }
 }
 

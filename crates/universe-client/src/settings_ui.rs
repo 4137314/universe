@@ -8,9 +8,11 @@ use bevy::input::ButtonState;
 use bevy::input::keyboard::{Key as LogicalKey, KeyboardInput};
 use bevy::prelude::*;
 use bevy::window::{CursorGrabMode, CursorOptions, MonitorSelection, PresentMode, WindowMode};
+use universe_render::InWorld;
 use universe_render::{Quality, WorldCamera};
 
 use crate::console::{Action, Console, Entry, Key, Mode, Value};
+use crate::keymap::{self, Keymap};
 use crate::settings::Settings;
 
 /// Present while the console is open; gameplay input pauses.
@@ -58,7 +60,10 @@ impl Plugin for SettingsUiPlugin {
                     move || open
                 }),
             )
-            .add_systems(Update, (open_console, console_keys, draw).chain());
+            .add_systems(
+                Update,
+                (open_console.in_set(InWorld), console_keys, draw).chain(),
+            );
     }
 }
 
@@ -174,6 +179,7 @@ fn open_console(
     state: Option<Res<ConsoleState>>,
     settings: Res<Settings>,
     quality: Res<Quality>,
+    map: Res<Keymap>,
     mut cursor: Single<&mut CursorOptions>,
 ) {
     if state.is_some() {
@@ -184,7 +190,7 @@ fn open_console(
             continue;
         }
         let colon = matches!(&ev.logical_key, LogicalKey::Character(c) if c.as_str() == ":");
-        if ev.key_code == KeyCode::F10 || colon {
+        if ev.key_code == map.key(keymap::Action::Settings) || colon {
             // The `:` itself reaches `console_keys` this frame and opens the
             // command line there.
             let console = Console::new(entries(&settings, *quality));
@@ -231,6 +237,7 @@ fn console_keys(
     config: Res<ConfigPath>,
     window: Single<&mut Window>,
     camera: Single<&mut Projection, With<WorldCamera>>,
+    mut keys: ResMut<Keymap>,
 ) {
     let Some(mut state) = state else {
         return;
@@ -253,6 +260,10 @@ fn console_keys(
                         Err(e) => format!("E212: Can't open file for writing: {e}"),
                     };
                 }
+                Action::Map(action, key) => {
+                    state.0.message = rebind(&mut keys, &action, &key);
+                    settings.keys = keys.to_names();
+                }
                 Action::Close => {
                     commands.remove_resource::<ConsoleState>();
                     commands.remove_resource::<ConsoleOpen>();
@@ -260,6 +271,26 @@ fn console_keys(
                 }
             }
         }
+    }
+}
+
+/// Applies `:map <action> <key>` and describes the result for the status line.
+fn rebind(keys: &mut Keymap, action: &str, key: &str) -> String {
+    let Some(a) = keymap::Action::from_name(action) else {
+        let names: Vec<_> = keymap::Action::ALL.iter().map(|a| a.name()).collect();
+        return format!("E474: unknown action {action} (one of {})", names.join(" "));
+    };
+    let Some(k) = keymap::parse_key(key) else {
+        return format!("E474: unknown key {key}");
+    };
+    let name = keymap::key_name(k);
+    match keys.bind(a, k) {
+        Some(other) => format!(
+            "{action} -> {name}; {} -> {} (swapped)",
+            other.name(),
+            keymap::key_name(keys.key(other))
+        ),
+        None => format!("{action} -> {name}  (:w to keep)"),
     }
 }
 

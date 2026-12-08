@@ -16,6 +16,7 @@ use universe_procgen::palette::Palette;
 use universe_procgen::texture::{Atlas, TILE, VARIANTS};
 use universe_procgen::voxel::{CHUNK, Chunk, Voxel};
 
+use crate::lifecycle::{InWorld, WorldLoad};
 use crate::pixel::WorldCamera;
 use crate::quality::Quality;
 
@@ -40,6 +41,15 @@ impl WorldGen {
             world: WorldParams::new(seed),
             palette: Palette::generate(seed, PALETTE_SLOTS),
             edits: Arc::default(),
+        }
+    }
+
+    /// A world with the player's saved edits applied.
+    #[must_use]
+    pub fn with_edits(seed: Seed, edits: universe_procgen::edits::Edits) -> Self {
+        Self {
+            edits: Arc::new(edits),
+            ..Self::new(seed)
         }
     }
 
@@ -92,10 +102,12 @@ impl Plugin for ChunkStreamingPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<LoadedChunks>()
             .init_resource::<DirtyChunks>()
-            .add_systems(Startup, setup_material)
+            .add_systems(WorldLoad, setup_material)
             .add_systems(
                 Update,
-                (remesh_dirty, request_chunks, finish_chunks, unload_chunks).chain(),
+                (remesh_dirty, request_chunks, finish_chunks, unload_chunks)
+                    .chain()
+                    .in_set(InWorld),
             );
     }
 }

@@ -179,6 +179,24 @@ pub fn spawn_point(world: &WorldParams, x: i32, z: i32, half_height: f32) -> [f6
     ]
 }
 
+/// Height of the floor under a point: the top of the first solid voxel at or
+/// below `y` in column `(x, z)`, looking at most `depth` voxels down.
+#[must_use]
+pub fn ground_below(
+    x: i32,
+    y: f64,
+    z: i32,
+    depth: i32,
+    solid: impl Fn(i32, i32, i32) -> bool,
+) -> Option<f64> {
+    // The cell the feet are in; a hair of tolerance keeps "standing on" stable.
+    let start = (y - 1e-6).floor() as i32;
+    (0..depth)
+        .map(|d| start - d)
+        .find(|&cy| solid(x, cy, z))
+        .map(|cy| f64::from(cy + 1))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -360,5 +378,17 @@ mod tests {
                 "seed {seed}: nothing under feet"
             );
         }
+    }
+
+    #[test]
+    fn ground_below_follows_dug_holes() {
+        // Floor at y = 0 everywhere except a 3-deep hole in column (0, 0).
+        let solid = |x: i32, y: i32, z: i32| if (x, z) == (0, 0) { y <= -3 } else { y <= 0 };
+        assert_eq!(ground_below(1, 1.0, 0, 16, solid), Some(1.0));
+        assert_eq!(ground_below(0, 1.0, 0, 16, solid), Some(-2.0));
+        // Standing exactly on a floor counts as on it, not below it.
+        assert_eq!(ground_below(1, 1.0 + 1e-9, 0, 16, solid), Some(1.0));
+        // Nothing within reach: no floor.
+        assert_eq!(ground_below(0, 1.0, 0, 2, solid), None);
     }
 }

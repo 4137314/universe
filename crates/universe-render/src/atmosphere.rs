@@ -12,6 +12,7 @@ use bevy::prelude::*;
 use universe_procgen::biome::PlanetKind;
 
 use crate::chunks::WorldGen;
+use crate::lifecycle::{InWorld, WorldLoad, WorldReady};
 use crate::pixel::WorldCamera;
 use crate::quality::Quality;
 
@@ -24,9 +25,9 @@ struct Moon;
 
 impl Plugin for AtmospherePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, setup)
-            .add_systems(PostStartup, setup_camera)
-            .add_systems(Update, apply_quality);
+        app.add_systems(WorldLoad, setup)
+            .add_systems(WorldReady, setup_camera)
+            .add_systems(Update, apply_quality.in_set(InWorld));
     }
 }
 

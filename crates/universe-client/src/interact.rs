@@ -9,6 +9,7 @@ use bevy::prelude::*;
 use bevy::window::{CursorGrabMode, CursorOptions};
 use universe_procgen::physics::{Hit, overlaps, raycast};
 use universe_procgen::voxel::Voxel;
+use universe_render::InWorld;
 use universe_render::{DirtyChunks, WorldCamera, WorldGen};
 
 use crate::inventory::{Inventory, SLOTS};
@@ -35,7 +36,8 @@ impl Plugin for InteractPlugin {
                     aim,
                     (mine_and_place, select_slot).run_if(not(resource_exists::<ConsoleOpen>)),
                 )
-                    .chain(),
+                    .chain()
+                    .in_set(InWorld),
             );
     }
 }

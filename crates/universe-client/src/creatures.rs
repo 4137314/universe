@@ -5,8 +5,11 @@ use bevy::prelude::*;
 use universe_core::Seed;
 use universe_procgen::creature::{Model, alien};
 use universe_procgen::language::{Knowledge, Language};
+use universe_procgen::physics::ground_below;
+use universe_render::{InWorld, WorldLoad};
 use universe_render::{Quality, WorldCamera, WorldGen};
 
+use crate::keymap::{Action, Keymap};
 use crate::models::{Gait, animate, spawn_model};
 use crate::player::{Player, eye};
 use crate::settings_ui::ConsoleOpen;
@@ -34,6 +37,8 @@ struct Alien {
     target: Vec2,
     speed: f32,
     rng: u64,
+    /// Vertical speed while falling (negative is down).
+    fall: f32,
 }
 
 /// Words the player has heard, per language.
@@ -51,7 +56,7 @@ pub struct CreaturesPlugin;
 impl Plugin for CreaturesPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Lexicon>()
-            .add_systems(Startup, (setup_species, spawn_speech))
+            .add_systems(WorldLoad, (setup_species, spawn_speech))
             .add_systems(
                 Update,
                 (
@@ -60,7 +65,8 @@ impl Plugin for CreaturesPlugin {
                     talk.run_if(not(resource_exists::<ConsoleOpen>)),
                     fade_speech,
                     animate,
-                ),
+                )
+                    .in_set(InWorld),
             );
     }
 }
@@ -124,7 +130,8 @@ fn populate(
     let me = Vec2::new(player.body.pos[0] as f32, player.body.pos[2] as f32);
     let mut alive = 0;
     for (entity, transform) in &aliens {
-        if transform.translation.xz().distance(me) > DESPAWN {
+        // Too far, or fell into the void.
+        if transform.translation.xz().distance(me) > DESPAWN || transform.translation.y < -128.0 {
             commands.entity(entity).despawn();
         } else {
             alive += 1;
@@ -161,10 +168,19 @@ fn populate(
                 target: at,
                 speed: model.speed,
                 rng: *rng,
+                fall: 0.0,
             },
         ))
         .id();
     spawn_model(&mut commands, root, model, &mut meshes, &mut materials);
+}
+
+/// The floor under a point, counting the player's edits; `None` if over a pit.
+fn floor_at(world: &WorldGen, x: i32, y: f32, z: i32) -> Option<f32> {
+    ground_below(x, f64::from(y), z, 48, |x, y, z| {
+        world.voxel(x, y, z).is_solid()
+    })
+    .map(|g| g as f32)
 }
 
 fn wander(
@@ -193,16 +209,37 @@ fn wander(
             let step = heading.normalize_or_zero() * alien.speed * dt;
             let next_pos = here + step;
             let (x, z) = (next_pos.x.floor() as i32, next_pos.y.floor() as i32);
-            let ground = (world.world.surface_at(x, z) + 1) as f32;
+            // Look for the floor from one voxel up, so a one-voxel step is found.
+            let ahead = floor_at(&world, x, transform.translation.y + 1.05, z);
             // Wildlife steps up at most one voxel; anything taller turns it.
-            if ground - transform.translation.y > 1.1 || world.world.in_city(x, z) {
+            let blocked = ahead.is_none_or(|g| g - transform.translation.y > 1.1);
+            if blocked || world.world.in_city(x, z) {
                 alien.target = here - heading;
             } else {
                 transform.translation.x = next_pos.x;
                 transform.translation.z = next_pos.y;
-                let y = &mut transform.translation.y;
-                *y += (ground - *y) * (10.0 * dt).min(1.0);
                 gait.phase += step.length() / 1.6;
+            }
+        }
+        // Gravity: whatever is under the feet now, edits included.
+        let p = transform.translation;
+        let floor = floor_at(&world, p.x.floor() as i32, p.y, p.z.floor() as i32);
+        let y = &mut transform.translation.y;
+        match floor {
+            Some(g) if *y <= g + 0.01 => {
+                alien.fall = 0.0;
+                // Glide up small steps instead of snapping.
+                *y += (g - *y) * (12.0 * dt).min(1.0);
+            }
+            _ => {
+                alien.fall -= world.world.planet.gravity * dt;
+                *y += alien.fall * dt;
+                if let Some(g) = floor
+                    && *y < g
+                {
+                    *y = g;
+                    alien.fall = 0.0;
+                }
             }
         }
         gait.stride += ((if moving { 1.0 } else { 0.0 }) - gait.stride) * (6.0 * dt).min(1.0);
@@ -215,8 +252,10 @@ fn wander(
     }
 }
 
+#[allow(clippy::too_many_arguments, reason = "Bevy system parameters")]
 fn talk(
     keys: Res<ButtonInput<KeyCode>>,
+    map: Res<Keymap>,
     species: Res<Species>,
     camera: Single<&Transform, (With<WorldCamera>, Without<Alien>)>,
     player: Single<&Player>,
@@ -224,7 +263,7 @@ fn talk(
     mut lexicon: ResMut<Lexicon>,
     mut speech: Single<(&mut Text, &mut Speech)>,
 ) {
-    if !keys.just_pressed(KeyCode::KeyE) {
+    if !keys.just_pressed(map.key(Action::Talk)) {
         return;
     }
     let origin = eye(&player.body);

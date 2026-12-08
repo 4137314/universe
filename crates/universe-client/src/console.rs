@@ -74,6 +74,8 @@ pub enum Action {
     Changed(&'static str),
     Save,
     Close,
+    /// `:map <action> <key>`: rebind a control (validated by the game).
+    Map(String, String),
 }
 
 /// The console state.
@@ -309,6 +311,17 @@ impl Console {
                     self.cursor = line
                         .saturating_sub(1)
                         .min(self.entries.len().saturating_sub(1));
+                    return Vec::new();
+                }
+                if let Some(arg) = command.strip_prefix("map ") {
+                    let mut words = arg.split_whitespace();
+                    if let (Some(action), Some(key), None) =
+                        (words.next(), words.next(), words.next())
+                    {
+                        return vec![Action::Map(action.to_owned(), key.to_owned())];
+                    }
+                    self.message =
+                        format!("E474: Invalid argument: map {arg} (usage :map <action> <key>)");
                     return Vec::new();
                 }
                 if let Some(arg) = command.strip_prefix("set ").or(command.strip_prefix("se ")) {
@@ -579,6 +592,17 @@ mod tests {
         let changed = command(&mut c, "e!");
         assert!(changed.contains(&Action::Changed("fov")));
         assert_eq!(c.get("fov").unwrap().show(), "70");
+    }
+
+    #[test]
+    fn map_requests_a_rebinding() {
+        let mut c = console();
+        assert_eq!(
+            command(&mut c, "map jump E"),
+            vec![Action::Map("jump".into(), "E".into())]
+        );
+        assert!(command(&mut c, "map jump").is_empty());
+        assert!(c.message.starts_with("E474"), "{}", c.message);
     }
 
     #[test]

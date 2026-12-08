@@ -1,0 +1,211 @@
+//! The world being played: which save it belongs to, and keeping it saved.
+//!
+//! Saves go to `worlds/<slug>/` (see [`crate::save`]) on `F6`, every
+//! [`AUTOSAVE`] seconds and on exit. Worlds started with only `--seed` (tests,
+//! benchmarks) have no save directory and are never written.
+
+use std::path::PathBuf;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use bevy::prelude::*;
+use universe_core::Seed;
+use universe_render::{InWorld, WorldGen, WorldLoaded};
+
+use crate::creatures::Lexicon;
+use crate::inventory::Inventory;
+use crate::keymap::{Action, Keymap};
+use crate::player::Player;
+use crate::save::{self, PlayerState, WorldState};
+use crate::vitals::Vitals;
+
+/// Seconds between autosaves.
+pub const AUTOSAVE: f32 = 60.0;
+
+/// The world in play.
+#[derive(Resource, Debug, Clone)]
+pub struct Session {
+    pub name: String,
+    pub seed: u64,
+    /// Where saves go; `None` for throwaway worlds.
+    pub dir: Option<PathBuf>,
+    pub online: bool,
+}
+
+/// Saved player state waiting for the player entity to exist.
+#[derive(Resource, Debug)]
+pub struct Pending(pub WorldState);
+
+/// Status text of the last save, shown briefly on the HUD.
+#[derive(Resource, Debug, Default)]
+pub struct SaveNotice {
+    pub text: String,
+    pub left: f32,
+}
+
+#[derive(Debug, Default)]
+pub struct SessionPlugin;
+
+impl Plugin for SessionPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<SaveNotice>().add_systems(
+            Update,
+            (restore.run_if(resource_exists::<Pending>), autosave)
+                .chain()
+                .in_set(InWorld),
+        );
+        app.add_systems(Last, save_on_exit.run_if(resource_exists::<WorldLoaded>));
+    }
+}
+
+/// Starts a world: loads `dir` if it holds a save, else a fresh one from `seed`.
+pub fn begin(commands: &mut Commands, name: &str, seed: u64, dir: Option<PathBuf>, online: bool) {
+    let loaded = dir.as_deref().filter(|d| d.exists()).map(save::load);
+    let seed = match loaded {
+        Some(Ok((state, edits))) => {
+            info!("loaded world \"{}\" ({} edits)", state.name, edits.len());
+            let seed = state.seed;
+            commands.insert_resource(WorldGen::with_edits(Seed(seed), edits));
+            commands.insert_resource(Pending(state));
+            seed
+        }
+        Some(Err(e)) => {
+            // Never overwrite a save we could not read.
+            error!("cannot load world: {e}; playing it without saving");
+            commands.insert_resource(WorldGen::new(Seed(seed)));
+            commands.insert_resource(Session {
+                name: name.to_owned(),
+                seed,
+                dir: None,
+                online,
+            });
+            return;
+        }
+        None => {
+            commands.insert_resource(WorldGen::new(Seed(seed)));
+            seed
+        }
+    };
+    commands.insert_resource(Session {
+        name: name.to_owned(),
+        seed,
+        dir,
+        online,
+    });
+}
+
+fn restore(
+    mut commands: Commands,
+    pending: Res<Pending>,
+    player: Option<Single<&mut Player>>,
+    mut vitals: ResMut<Vitals>,
+    mut inventory: ResMut<Inventory>,
+    mut lexicon: ResMut<Lexicon>,
+) {
+    let Some(mut player) = player else {
+        return; // Spawned next frame.
+    };
+    let s = &pending.0;
+    player.body.pos = s.player.pos;
+    player.body.vel = [0.0; 3];
+    player.yaw = s.player.yaw;
+    player.pitch = s.player.pitch;
+    player.eye_y = f32::NAN;
+    vitals.health = s.player.health;
+    vitals.energy = s.player.energy;
+    *inventory = Inventory::from_parts(&s.inventory, &s.hotbar);
+    lexicon.0 = universe_procgen::language::Knowledge::from_entries(&s.lexicon);
+    commands.remove_resource::<Pending>();
+}
+
+/// Everything about the session worth keeping.
+fn snapshot(
+    session: &Session,
+    player: &Player,
+    vitals: Vitals,
+    inventory: &Inventory,
+    lexicon: &Lexicon,
+) -> WorldState {
+    let (counts, hotbar) = inventory.to_parts();
+    WorldState {
+        name: session.name.clone(),
+        seed: session.seed,
+        saved_at: SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs()),
+        player: PlayerState {
+            pos: player.body.pos,
+            yaw: player.yaw,
+            pitch: player.pitch,
+            health: vitals.health,
+            energy: vitals.energy,
+        },
+        inventory: counts,
+        hotbar,
+        lexicon: lexicon.0.entries(),
+    }
+}
+
+#[derive(bevy::ecs::system::SystemParam)]
+struct Saver<'w, 's> {
+    session: Option<Res<'w, Session>>,
+    pending: Option<Res<'w, Pending>>,
+    world: Res<'w, WorldGen>,
+    player: Option<Single<'w, 's, &'static Player>>,
+    vitals: Res<'w, Vitals>,
+    inventory: Res<'w, Inventory>,
+    lexicon: Res<'w, Lexicon>,
+}
+
+impl Saver<'_, '_> {
+    /// Writes the world if it has a save directory; returns a status line.
+    fn save(&self) -> Option<String> {
+        let session = self.session.as_deref()?;
+        let dir = session.dir.as_deref()?.parent()?;
+        // Not restored yet: saving now would overwrite the save with a spawn.
+        if self.pending.is_some() {
+            return None;
+        }
+        let player = self.player.as_deref()?;
+        let state = snapshot(
+            session,
+            player,
+            *self.vitals,
+            &self.inventory,
+            &self.lexicon,
+        );
+        Some(match save::save(dir, &state, &self.world.edits) {
+            Ok(_) => format!("saved \"{}\"", session.name),
+            Err(e) => {
+                error!("save failed: {e}");
+                format!("SAVE FAILED: {e}")
+            }
+        })
+    }
+}
+
+fn autosave(
+    time: Res<Time>,
+    keys: Res<ButtonInput<KeyCode>>,
+    map: Res<Keymap>,
+    saver: Saver,
+    mut notice: ResMut<SaveNotice>,
+    mut since: Local<f32>,
+) {
+    *since += time.delta_secs();
+    notice.left = (notice.left - time.delta_secs()).max(0.0);
+    if keys.just_pressed(map.key(Action::Save)) || *since >= AUTOSAVE {
+        *since = 0.0;
+        if let Some(text) = saver.save() {
+            notice.text = text;
+            notice.left = 2.5;
+        }
+    }
+}
+
+fn save_on_exit(mut exits: MessageReader<AppExit>, saver: Saver) {
+    if exits.read().next().is_some()
+        && let Some(text) = saver.save()
+    {
+        info!("{text}");
+    }
+}

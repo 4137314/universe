@@ -46,12 +46,26 @@ pub struct Cli {
     /// Start in third person (toggle with F5).
     #[arg(long)]
     pub third_person: bool,
+    /// Play this saved world (created if missing), skipping the menu.
+    #[arg(long, value_name = "NAME")]
+    pub world: Option<String>,
     /// Start with the settings console open (UI smoke tests).
     #[arg(long, hide = true)]
     pub open_settings: bool,
 }
 
 /// Parses `WIDTHxHEIGHT` (both non-zero).
+impl Cli {
+    /// Whether to go straight into a world instead of the start menu.
+    #[must_use]
+    pub fn skips_menu(&self) -> bool {
+        self.seed.is_some()
+            || self.world.is_some()
+            || self.screenshot_after.is_some()
+            || self.exit_after.is_some()
+    }
+}
+
 pub fn parse_window(s: &str) -> Result<[u32; 2], String> {
     let (w, h) = s
         .split_once(['x', 'X'])
@@ -82,6 +96,8 @@ pub struct Settings {
     pub perf: bool,
     /// Suit skin seed.
     pub skin: u32,
+    /// Rebound controls, `action = "key"` (see `keymap`); unset ones keep defaults.
+    pub keys: std::collections::BTreeMap<String, String>,
 }
 
 impl Default for Settings {
@@ -98,6 +114,7 @@ impl Default for Settings {
             sensitivity: 1.0,
             perf: false,
             skin: 0,
+            keys: std::collections::BTreeMap::new(),
         }
     }
 }

@@ -10,6 +10,9 @@
 
 use bevy::diagnostic::{DiagnosticsStore, FrameTimeDiagnosticsPlugin};
 use bevy::prelude::*;
+use universe_render::{InWorld, WorldLoad};
+
+use crate::keymap::{Action, Keymap};
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use bevy::window::{MonitorSelection, PrimaryWindow, WindowMode};
 use universe_render::{Quality, WorldGen};
@@ -38,14 +41,11 @@ const WARM_UP: f32 = 3.0;
 
 impl Plugin for ControlsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, (spawn_help, spawn_hint, spawn_perf))
+        app.add_systems(WorldLoad, (spawn_help, spawn_hint, spawn_perf))
             .add_systems(
                 Update,
                 (
-                    toggle_help,
-                    toggle_perf,
-                    update_perf,
-                    cycle_quality,
+                    (toggle_help, toggle_perf, update_perf, cycle_quality).in_set(InWorld),
                     toggle_fullscreen,
                     screenshot,
                     automation,
@@ -91,8 +91,12 @@ fn spawn_hint(mut commands: Commands) {
     ));
 }
 
-fn toggle_help(keys: Res<ButtonInput<KeyCode>>, mut help: Single<&mut Visibility, With<HelpText>>) {
-    if keys.just_pressed(KeyCode::F1) {
+fn toggle_help(
+    keys: Res<ButtonInput<KeyCode>>,
+    map: Res<Keymap>,
+    mut help: Single<&mut Visibility, With<HelpText>>,
+) {
+    if keys.just_pressed(map.key(Action::Help)) {
         help.toggle_visible_hidden();
     }
 }
@@ -127,8 +131,12 @@ fn spawn_perf(mut commands: Commands) {
     ));
 }
 
-fn toggle_perf(keys: Res<ButtonInput<KeyCode>>, mut perf: Single<&mut Visibility, With<PerfText>>) {
-    if keys.just_pressed(KeyCode::F3) {
+fn toggle_perf(
+    keys: Res<ButtonInput<KeyCode>>,
+    map: Res<Keymap>,
+    mut perf: Single<&mut Visibility, With<PerfText>>,
+) {
+    if keys.just_pressed(map.key(Action::Perf)) {
         perf.toggle_visible_hidden();
     }
 }
@@ -157,8 +165,8 @@ fn update_perf(
     );
 }
 
-fn cycle_quality(keys: Res<ButtonInput<KeyCode>>, mut quality: ResMut<Quality>) {
-    if keys.just_pressed(KeyCode::F4) {
+fn cycle_quality(keys: Res<ButtonInput<KeyCode>>, map: Res<Keymap>, mut quality: ResMut<Quality>) {
+    if keys.just_pressed(map.key(Action::Quality)) {
         *quality = quality.next();
         info!("quality preset: {:?}", *quality);
     }
@@ -166,9 +174,10 @@ fn cycle_quality(keys: Res<ButtonInput<KeyCode>>, mut quality: ResMut<Quality>) 
 
 fn toggle_fullscreen(
     keys: Res<ButtonInput<KeyCode>>,
+    map: Res<Keymap>,
     mut window: Single<&mut Window, With<PrimaryWindow>>,
 ) {
-    if keys.just_pressed(KeyCode::F11) {
+    if keys.just_pressed(map.key(Action::Fullscreen)) {
         window.mode = match window.mode {
             WindowMode::Windowed => WindowMode::BorderlessFullscreen(MonitorSelection::Current),
             _ => WindowMode::Windowed,
@@ -188,8 +197,13 @@ fn take_screenshot(commands: &mut Commands, time: &Time<Real>) {
         .observe(save_to_disk(path));
 }
 
-fn screenshot(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, time: Res<Time<Real>>) {
-    if keys.just_pressed(KeyCode::F12) {
+fn screenshot(
+    mut commands: Commands,
+    keys: Res<ButtonInput<KeyCode>>,
+    map: Res<Keymap>,
+    time: Res<Time<Real>>,
+) {
+    if keys.just_pressed(map.key(Action::Screenshot)) {
         take_screenshot(&mut commands, &time);
     }
 }

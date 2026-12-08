@@ -189,6 +189,31 @@ impl Knowledge {
             .join(" ")
     }
 
+    /// Every `(language, concept index, times heard)`, sorted, for saving.
+    #[must_use]
+    pub fn entries(&self) -> Vec<(u64, u8, u32)> {
+        let mut out: Vec<_> = self
+            .exposures
+            .iter()
+            .filter_map(|(&(lang, concept), &n)| {
+                let i = Concept::ALL.iter().position(|&c| c == concept)?;
+                Some((lang, u8::try_from(i).ok()?, n))
+            })
+            .collect();
+        out.sort_unstable();
+        out
+    }
+
+    /// Rebuilds from [`Knowledge::entries`]; unknown concepts are skipped.
+    #[must_use]
+    pub fn from_entries(entries: &[(u64, u8, u32)]) -> Self {
+        let exposures = entries
+            .iter()
+            .filter_map(|&(lang, i, n)| Some(((lang, *Concept::ALL.get(usize::from(i))?), n)))
+            .collect();
+        Self { exposures }
+    }
+
     /// Fraction of a language's concepts understood, in `[0, 1]`.
     #[must_use]
     pub fn progress(&self, language: u64) -> f32 {
@@ -264,5 +289,19 @@ mod tests {
             .collect();
         assert!(used.len() >= 12, "only {} concepts ever spoken", used.len());
         assert!((0..64).all(|r| !Language::utterance(r).is_empty()));
+    }
+
+    #[test]
+    fn knowledge_round_trips_through_entries() {
+        let lang = Language::generate(Seed(9));
+        let mut k = Knowledge::default();
+        k.hear(9, &lang, &[Concept::Greeting, Concept::Water]);
+        k.hear(9, &lang, &[Concept::Greeting]);
+        let entries = k.entries();
+        assert_eq!(entries, vec![(9, 0, 2), (9, 4, 1)]);
+        let back = Knowledge::from_entries(&entries);
+        assert_eq!(back.entries(), entries);
+        assert!((back.progress(9) - k.progress(9)).abs() < f32::EPSILON);
+        assert!(Knowledge::from_entries(&[(9, 200, 5)]).entries().is_empty());
     }
 }
