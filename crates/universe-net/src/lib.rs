@@ -5,13 +5,16 @@
 //! [`NetCommand`]s and polls [`NetEvent`]s once per frame. Offline play simply
 //! never spawns a handle.
 
+use std::collections::HashMap;
 use std::sync::Mutex;
 use std::sync::mpsc;
 use std::thread::JoinHandle;
 use std::time::Duration;
 
 use futures::StreamExt;
+use libp2p::multiaddr::Protocol;
 use libp2p::swarm::behaviour::toggle::Toggle;
+use libp2p::swarm::dial_opts::{DialOpts, PeerCondition};
 use libp2p::swarm::{NetworkBehaviour, SwarmEvent};
 use libp2p::{Multiaddr, PeerId, gossipsub, identify, mdns, noise, tcp, yamux};
 use tokio::sync::mpsc as tmpsc;
@@ -183,9 +186,14 @@ fn build_swarm(config: &NetConfig) -> Result<libp2p::Swarm<Behaviour>, NetError>
         .map_err(|e| NetError::Transport(e.to_string()))?
         .with_quic()
         .with_behaviour(|key| {
-            let gossipsub = gossipsub::Behaviour::new(
+            let mut gossipsub = gossipsub::Behaviour::new(
                 gossipsub::MessageAuthenticity::Signed(key.clone()),
                 gossipsub::Config::default(),
+            )?;
+            // Peer scoring lets gossipsub prune and graylist misbehaving peers.
+            gossipsub.with_peer_score(
+                gossipsub::PeerScoreParams::default(),
+                gossipsub::PeerScoreThresholds::default(),
             )?;
             let identify = identify::Behaviour::new(identify::Config::new(
                 format!("/universe/{}", universe_core::PROTOCOL_VERSION),
@@ -263,18 +271,28 @@ fn translate(
 ) -> Option<NetEvent> {
     match event {
         SwarmEvent::NewListenAddr { address, .. } => Some(NetEvent::Listening(address)),
-        SwarmEvent::ConnectionEstablished { peer_id, .. } => {
-            swarm.behaviour_mut().gossipsub.add_explicit_peer(&peer_id);
-            Some(NetEvent::PeerConnected(peer_id))
-        }
+        // The mesh is left to gossipsub: explicit peers would bypass its scoring.
+        SwarmEvent::ConnectionEstablished { peer_id, .. } => Some(NetEvent::PeerConnected(peer_id)),
         SwarmEvent::ConnectionClosed {
             peer_id,
             num_established: 0,
             ..
         } => Some(NetEvent::PeerDisconnected(peer_id)),
         SwarmEvent::Behaviour(BehaviourEvent::Mdns(mdns::Event::Discovered(peers))) => {
-            for (_, addr) in peers {
-                let _ = swarm.dial(addr);
+            // mDNS answers are unauthenticated: dial only same-LAN addresses, by
+            // peer id, and only peers we are not already connected to or dialing.
+            let mut by_peer: HashMap<PeerId, Vec<Multiaddr>> = HashMap::new();
+            for (peer, addr) in peers {
+                if is_lan_address(&addr) {
+                    by_peer.entry(peer).or_default().push(addr);
+                }
+            }
+            for (peer, addrs) in by_peer {
+                let opts = DialOpts::peer_id(peer)
+                    .condition(PeerCondition::DisconnectedAndNotDialing)
+                    .addresses(addrs)
+                    .build();
+                let _ = swarm.dial(opts);
             }
             None
         }
@@ -287,6 +305,20 @@ fn translate(
             data: message.data,
         }),
         _ => None,
+    }
+}
+
+/// True for private or link-local addresses: what a genuine LAN peer announces.
+/// Loopback, unspecified and public addresses are rejected.
+fn is_lan_address(addr: &Multiaddr) -> bool {
+    match addr.iter().next() {
+        Some(Protocol::Ip4(ip)) => ip.is_private() || ip.is_link_local(),
+        Some(Protocol::Ip6(ip)) => {
+            let first = ip.segments()[0];
+            // fc00::/7 unique local, fe80::/10 link local
+            (first & 0xfe00) == 0xfc00 || (first & 0xffc0) == 0xfe80
+        }
+        _ => false,
     }
 }
 
@@ -312,6 +344,19 @@ mod tests {
             }
         }
         None
+    }
+
+    #[test]
+    fn mdns_dials_only_lan_addresses() {
+        let lan = |s: &str| is_lan_address(&s.parse().unwrap());
+        assert!(lan("/ip4/192.168.1.20/udp/4001/quic-v1"));
+        assert!(lan("/ip4/10.0.0.5/tcp/4001"));
+        assert!(lan("/ip6/fe80::1/tcp/4001"));
+        assert!(!lan("/ip4/127.0.0.1/tcp/4001"));
+        assert!(!lan("/ip4/0.0.0.0/tcp/4001"));
+        assert!(!lan("/ip4/8.8.8.8/tcp/4001"));
+        assert!(!lan("/ip6/::1/tcp/4001"));
+        assert!(!lan("/dns4/example.com/tcp/4001"));
     }
 
     #[test]

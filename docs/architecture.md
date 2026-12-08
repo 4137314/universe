@@ -39,7 +39,9 @@ identify, optional mDNS) on a dedicated thread with a Tokio runtime. The game
 sends `NetCommand`s and drains `NetEvent`s once per frame; it never blocks on
 I/O. Offline play never starts the thread.
 
-Planned: persistent peer identity, Kademlia DHT for world/region discovery,
+mDNS (LAN discovery) dials only private or link-local addresses, by peer id. Gossipsub peer scoring is on; no peer is made explicit, so none bypasses scoring.
+
+Planned: persistent peer identity, connection limits, Kademlia DHT for world/region discovery,
 relay + DCUtR for NAT traversal, signed edit logs (CRDT) per region.
 
 ## Parametric systems (planned)
