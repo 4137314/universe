@@ -26,6 +26,9 @@ pub struct WorldState {
     pub inventory: crate::inventory::SavedInventory,
     /// `(language, concept, times heard)`.
     pub lexicon: Vec<(u64, u8, u32)>,
+    /// Factions, standing, credits and the chronicle.
+    #[serde(default)]
+    pub society: Option<universe_procgen::society::Society>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -158,6 +161,10 @@ mod tests {
                 hotbar: vec!["tool:pickaxe".into()],
             },
             lexicon: vec![(42, 0, 3), (42, 5, 1)],
+            society: Some(universe_procgen::society::Society::generate(
+                universe_core::Seed(1),
+                &["Ix".into(), "Vash".into()],
+            )),
         }
     }
 

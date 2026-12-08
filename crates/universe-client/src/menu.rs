@@ -152,6 +152,7 @@ mod tests {
             },
             inventory: crate::inventory::SavedInventory::default(),
             lexicon: Vec::new(),
+            society: None,
         }
     }
 

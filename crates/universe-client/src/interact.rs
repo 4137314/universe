@@ -17,6 +17,7 @@ use universe_render::InWorld;
 use universe_render::{DirtyChunks, WorldCamera, WorldGen};
 
 use crate::crafting::CraftingOpen;
+use crate::dialogue::Dialogue;
 use crate::inventory::{Dug, Inventory, SLOTS};
 use crate::player::Player;
 use crate::settings_ui::ConsoleOpen;
@@ -67,7 +68,8 @@ impl Plugin for InteractPlugin {
                     aim,
                     (mine_and_place, select_slot)
                         .run_if(not(resource_exists::<ConsoleOpen>))
-                        .run_if(not(resource_exists::<CraftingOpen>)),
+                        .run_if(not(resource_exists::<CraftingOpen>))
+                        .run_if(not(resource_exists::<Dialogue>)),
                 )
                     .chain()
                     .in_set(InWorld),

@@ -6,9 +6,11 @@ use universe_core::Seed;
 use universe_procgen::creature::{Model, alien};
 use universe_procgen::language::{Knowledge, Language};
 use universe_procgen::physics::ground_below;
+use universe_procgen::society::Society;
 use universe_render::{InWorld, WorldLoad};
 use universe_render::{Quality, WorldCamera, WorldGen};
 
+use crate::dialogue::{Dialogue, Politics};
 use crate::keymap::{Action, Keymap};
 use crate::models::{Gait, animate, spawn_model};
 use crate::player::{Player, eye};
@@ -62,7 +64,8 @@ impl Plugin for CreaturesPlugin {
                 (
                     populate,
                     wander,
-                    talk.run_if(not(resource_exists::<ConsoleOpen>)),
+                    talk.run_if(not(resource_exists::<ConsoleOpen>))
+                        .run_if(not(resource_exists::<Dialogue>)),
                     fade_speech,
                     animate,
                 )
@@ -72,7 +75,7 @@ impl Plugin for CreaturesPlugin {
 }
 
 fn setup_species(mut commands: Commands, world: Res<WorldGen>) {
-    let species = (0..SPECIES)
+    let species: Vec<(Seed, Model, Language, String)> = (0..SPECIES)
         .map(|i| {
             let seed = world
                 .world
@@ -87,6 +90,14 @@ fn setup_species(mut commands: Commands, world: Res<WorldGen>) {
             (seed, model, language, name)
         })
         .collect();
+    let names: Vec<String> = species
+        .iter()
+        .map(|(_, _, _, name): &(Seed, Model, Language, String)| name.clone())
+        .collect();
+    commands.insert_resource(Politics(Society::generate(
+        world.world.seed.derive("society"),
+        &names,
+    )));
     commands.insert_resource(Species(species));
 }
 
@@ -254,6 +265,7 @@ fn wander(
 
 #[allow(clippy::too_many_arguments, reason = "Bevy system parameters")]
 fn talk(
+    mut commands: Commands,
     keys: Res<ButtonInput<KeyCode>>,
     map: Res<Keymap>,
     species: Res<Species>,
@@ -290,6 +302,14 @@ fn talk(
     let (text, state) = &mut *speech;
     text.0 = format!("{name}: \"{line}\"   [{known:.0}% deciphered]");
     state.left = SPEECH_SECS;
+    commands.insert_resource(Dialogue {
+        faction: alien.species,
+        language: seed.0,
+        line,
+        offer: None,
+        message: String::new(),
+        roll,
+    });
 }
 
 fn fade_speech(time: Res<Time>, mut speech: Single<(&mut Text, &mut Speech)>) {

@@ -12,6 +12,7 @@ use universe_core::Seed;
 use universe_render::{InWorld, WorldGen, WorldLoaded};
 
 use crate::creatures::Lexicon;
+use crate::dialogue::Politics;
 use crate::inventory::Inventory;
 use crate::keymap::{Action, Keymap};
 use crate::player::Player;
@@ -100,6 +101,7 @@ fn restore(
     mut vitals: ResMut<Vitals>,
     mut inventory: ResMut<Inventory>,
     mut lexicon: ResMut<Lexicon>,
+    politics: Option<ResMut<Politics>>,
 ) {
     let Some(mut player) = player else {
         return; // Spawned next frame.
@@ -114,6 +116,12 @@ fn restore(
     vitals.energy = s.player.energy;
     *inventory = Inventory::from_saved(&s.inventory);
     lexicon.0 = universe_procgen::language::Knowledge::from_entries(&s.lexicon);
+    if let (Some(mut politics), Some(saved)) = (politics, &s.society) {
+        // Only if the save matches this world's factions.
+        if saved.factions.len() == politics.0.factions.len() {
+            politics.0 = saved.clone();
+        }
+    }
     commands.remove_resource::<Pending>();
 }
 
@@ -124,6 +132,7 @@ fn snapshot(
     vitals: Vitals,
     inventory: &Inventory,
     lexicon: &Lexicon,
+    politics: Option<&Politics>,
 ) -> WorldState {
     WorldState {
         name: session.name.clone(),
@@ -140,6 +149,7 @@ fn snapshot(
         },
         inventory: inventory.to_saved(),
         lexicon: lexicon.0.entries(),
+        society: politics.map(|p| p.0.clone()),
     }
 }
 
@@ -152,6 +162,7 @@ struct Saver<'w, 's> {
     vitals: Res<'w, Vitals>,
     inventory: Res<'w, Inventory>,
     lexicon: Res<'w, Lexicon>,
+    politics: Option<Res<'w, Politics>>,
 }
 
 impl Saver<'_, '_> {
@@ -170,6 +181,7 @@ impl Saver<'_, '_> {
             *self.vitals,
             &self.inventory,
             &self.lexicon,
+            self.politics.as_deref(),
         );
         Some(match save::save(dir, &state, &self.world.edits) {
             Ok(_) => format!("saved \"{}\"", session.name),

@@ -3,6 +3,8 @@
 //! Everything is plain Bevy UI at native resolution over the pixel canvas;
 //! hotbar icons are tiles of the voxel atlas, so they match the world.
 
+use std::fmt::Write as _;
+
 use bevy::prelude::*;
 use universe_procgen::biome::Biome;
 use universe_render::{AtlasImage, WorldGen};
@@ -54,7 +56,7 @@ impl Plugin for HudPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(WorldReady, spawn).add_systems(
             Update,
-            (vitals, heading, hotbar, damage_flash, dig_line).in_set(InWorld),
+            (vitals, heading, hotbar, damage_flash, dig_line, status_line).in_set(InWorld),
         );
     }
 }
@@ -73,6 +75,19 @@ fn spawn(mut commands: Commands, atlas: Res<AtlasImage>) {
     spawn_hotbar(&mut commands, &atlas);
     spawn_flash(&mut commands);
     commands.spawn((
+        StatusLine,
+        Text::default(),
+        font(14.0),
+        TextColor(Color::srgb(1.0, 0.85, 0.4)),
+        TextLayout::justify(Justify::Right),
+        Node {
+            position_type: PositionType::Absolute,
+            top: Val::Px(26.0),
+            right: Val::Px(10.0),
+            ..default()
+        },
+    ));
+    commands.spawn((
         DigLine,
         Text::default(),
         font(14.0),
@@ -86,6 +101,29 @@ fn spawn(mut commands: Commands, atlas: Res<AtlasImage>) {
             ..default()
         },
     ));
+}
+
+/// Credits, title and the latest news, top right.
+#[derive(Component)]
+struct StatusLine;
+
+fn status_line(
+    politics: Option<Res<crate::dialogue::Politics>>,
+    news: Res<crate::dialogue::News>,
+    mut line: Single<&mut Text, With<StatusLine>>,
+) {
+    let Some(p) = politics else { return };
+    let mut out = format!("{:.2} cr   |   {}", p.0.credits, p.0.title());
+    let bounty: f32 = p.0.bounty.iter().sum();
+    if bounty > 0.0 {
+        let _ = write!(out, "   |   WANTED {bounty:.0} cr");
+    }
+    if news.left > 0.0 {
+        let _ = write!(out, "\n{}", news.text);
+    }
+    if line.0 != out {
+        line.0 = out;
+    }
 }
 
 /// Dig progress and the latest dig or save message, under the crosshair.

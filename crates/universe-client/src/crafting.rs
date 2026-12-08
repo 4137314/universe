@@ -178,6 +178,8 @@ mod screen {
         inventory: Res<Inventory>,
         world: Res<WorldGen>,
         player: Single<&Player>,
+        politics: Option<Res<crate::dialogue::Politics>>,
+        jobs: Res<crate::dialogue::Jobs>,
         mut panel: Query<&mut Text, With<Panel>>,
     ) {
         let (Some(open), Ok(mut text)) = (open, panel.single_mut()) else {
@@ -212,6 +214,35 @@ mod screen {
             .collect();
         if !items.is_empty() {
             let _ = writeln!(out, "  items: {}", items.join(", "));
+        }
+        if let Some(p) = &politics {
+            let s = &p.0;
+            let _ = writeln!(out, "\n{:.2} cr   title: {}", s.credits, s.title());
+            for (i, f) in s.factions.iter().enumerate() {
+                let _ = writeln!(
+                    out,
+                    "  {:<12} {:<9} {:+4.0}{}",
+                    f.name,
+                    s.rank(i).name(),
+                    s.standing[i],
+                    if s.bounty[i] > 0.0 {
+                        format!("   bounty {:.0} cr", s.bounty[i])
+                    } else {
+                        String::new()
+                    }
+                );
+            }
+            for j in &jobs.0 {
+                let _ = writeln!(
+                    out,
+                    "  job for the {}: {:.0} cr",
+                    s.factions[j.faction()].name,
+                    j.reward()
+                );
+            }
+            for e in s.chronicle.iter().rev().take(3) {
+                let _ = writeln!(out, "  * {}", e.text);
+            }
         }
         out.push_str("\nRECIPES                         station      needs (kg)\n");
         for (i, r) in recipes().iter().enumerate() {

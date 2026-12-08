@@ -218,7 +218,8 @@ impl Cargo {
     /// Total resource mass carried, kg.
     #[must_use]
     pub fn mass(&self) -> f32 {
-        self.resources.values().sum()
+        // A fold from +0.0: `sum` of nothing is -0.0, which prints as "-0.0".
+        self.resources.values().fold(0.0, |a, b| a + b)
     }
 
     #[must_use]
@@ -327,6 +328,11 @@ mod tests {
         for r in Resource::ALL {
             assert_eq!(Resource::parse(r.name()), Some(r));
         }
+    }
+
+    #[test]
+    fn empty_cargo_weighs_plus_zero() {
+        assert!(Cargo::default().mass().is_sign_positive());
     }
 
     #[test]
