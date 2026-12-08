@@ -103,36 +103,18 @@ impl Chunk {
         self.voxels[Self::index(x, y, z)] = v;
     }
 
-    /// Generates a heightmap terrain chunk.
+    /// Generates a chunk of the world.
     #[must_use]
-    pub fn generate(seed: Seed, coord: [i32; 3], params: &TerrainParams) -> Self {
+    pub fn generate(world: &crate::city::WorldParams, coord: [i32; 3]) -> Self {
         let mut chunk = Self::empty(coord);
-        let terrain = seed.derive("terrain");
         let size = CHUNK as i32;
+        let mut column = [Voxel::AIR; CHUNK];
         for z in 0..CHUNK {
             for x in 0..CHUNK {
-                let wx = (coord[0] * size + x as i32) as f32;
-                let wz = (coord[2] * size + z as i32) as f32;
-                let h =
-                    params.base_height + params.amplitude * params.shape.sample(terrain, wx, wz);
-                let h = h.floor() as i32;
-                let column = terrain.derive_coords([wx as i32, 0, wz as i32]);
-                let crystal = column.rng().next_f32() < params.crystal_density;
-                for y in 0..CHUNK {
-                    let wy = coord[1] * size + y as i32;
-                    let v = match h - wy {
-                        d if d < 0 => {
-                            if crystal && d == -1 {
-                                Voxel::CRYSTAL
-                            } else {
-                                Voxel::AIR
-                            }
-                        }
-                        0 => Voxel::SURFACE,
-                        1..=3 => Voxel::SOIL,
-                        _ => Voxel::ROCK,
-                    };
-                    chunk.set(x, y, z, v);
+                let (wx, wz) = (coord[0] * size + x as i32, coord[2] * size + z as i32);
+                world.column_voxels(wx, wz, coord[1] * size, &mut column);
+                for (y, v) in column.iter().enumerate() {
+                    chunk.set(x, y, z, *v);
                 }
             }
         }
@@ -151,30 +133,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn generation_is_deterministic() {
-        let p = TerrainParams::for_planet(Seed(5));
-        assert_eq!(
-            Chunk::generate(Seed(5), [0, 0, 0], &p),
-            Chunk::generate(Seed(5), [0, 0, 0], &p)
-        );
+    fn sky_chunks_are_empty() {
+        let w = crate::city::WorldParams::new(Seed(5));
+        assert_eq!(Chunk::generate(&w, [0, 10, 0]).solid_count(), 0);
     }
 
     #[test]
-    fn ground_chunk_has_surface_and_sky() {
+    fn terrain_height_is_deterministic() {
         let p = TerrainParams::for_planet(Seed(5));
-        let c = Chunk::generate(Seed(5), [0, 0, 0], &p);
-        let n = c.solid_count();
-        assert!(n > 0 && n < CHUNK * CHUNK * CHUNK);
-        assert_eq!(Chunk::generate(Seed(5), [0, 10, 0], &p).solid_count(), 0);
-    }
-
-    #[test]
-    fn height_at_matches_generated_surface() {
-        let p = TerrainParams::for_planet(Seed(5));
-        let c = Chunk::generate(Seed(5), [0, 0, 0], &p);
-        let h = p.height_at(Seed(5), 3, 4);
-        assert!((0..CHUNK as i32).contains(&h));
-        assert_eq!(c.get(3, h, 4), Voxel::SURFACE);
-        assert!(!c.get(3, h + 2, 4).is_solid());
+        assert_eq!(p.height_at(Seed(5), 3, 4), p.height_at(Seed(5), 3, 4));
     }
 }

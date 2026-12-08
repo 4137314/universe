@@ -7,23 +7,23 @@ use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 use bevy::tasks::{AsyncComputeTaskPool, Task, futures::check_ready};
 use universe_core::Seed;
+use universe_procgen::city::WorldParams;
 use universe_procgen::mesh::{MeshData, mesh_chunk};
 use universe_procgen::palette::Palette;
-use universe_procgen::voxel::{CHUNK, Chunk, TerrainParams};
+use universe_procgen::voxel::{CHUNK, Chunk};
 
 use crate::pixel::WorldCamera;
 use crate::quality::Quality;
 
 /// Material slots in the generated palette (rock, soil, surface, crystal).
 const PALETTE_SLOTS: usize = 4;
-/// Vertical chunk layers generated around the terrain.
-const LAYERS: std::ops::RangeInclusive<i32> = 0..=2;
+/// Vertical chunk layers generated: terrain and the tallest towers fit in 128.
+const LAYERS: std::ops::RangeInclusive<i32> = 0..=3;
 
 /// Everything needed to generate the current planet.
 #[derive(Resource, Debug, Clone)]
 pub struct WorldGen {
-    pub seed: Seed,
-    pub terrain: TerrainParams,
+    pub world: WorldParams,
     pub palette: Palette,
 }
 
@@ -31,8 +31,7 @@ impl WorldGen {
     #[must_use]
     pub fn new(seed: Seed) -> Self {
         Self {
-            seed,
-            terrain: TerrainParams::for_planet(seed),
+            world: WorldParams::new(seed),
             palette: Palette::generate(seed, PALETTE_SLOTS),
         }
     }
@@ -95,7 +94,7 @@ fn request_chunks(
     for coord in wanted.into_iter().take(quality.chunk_jobs_per_frame()) {
         let wg = gen_params.clone();
         let task = pool.spawn(async move {
-            let chunk = Chunk::generate(wg.seed, coord.to_array(), &wg.terrain);
+            let chunk = Chunk::generate(&wg.world, coord.to_array());
             mesh_chunk(&chunk)
         });
         let entity = commands

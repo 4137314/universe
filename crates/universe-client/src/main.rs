@@ -140,7 +140,7 @@ fn attach_free_camera(
 ) {
     let sky = world.palette.ramp(2)[4];
     let far = (quality.view_radius() * 32) as f32;
-    let ground = world.terrain.height_at(world.seed, 0, 0) as f32;
+    let ground = world.world.surface_at(0, 0) as f32;
     commands.entity(*camera).insert((
         Transform::from_xyz(0.0, ground + 14.0, 0.0)
             .looking_to(Vec3::new(1.0, -0.45, 1.0), Vec3::Y),

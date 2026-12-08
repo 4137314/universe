@@ -48,7 +48,7 @@ impl Plugin for ControlsPlugin {
 
 fn spawn_help(mut commands: Commands, world: Res<WorldGen>) {
     commands.spawn((
-        Text::new(format!("{HELP}\nseed {:#x}", world.seed.0)),
+        Text::new(format!("{HELP}\nseed {:#x}", world.world.seed.0)),
         TextFont {
             font_size: FontSize::Px(14.0),
             ..default()

@@ -4,6 +4,7 @@
 //! mesh buffers) from a [`Seed`](universe_core::Seed) and parameters, so it can
 //! be unit-tested, run headless on peers, and reused by any front end.
 
+pub mod city;
 pub mod mesh;
 pub mod noise;
 pub mod palette;
