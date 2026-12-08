@@ -5,8 +5,9 @@ planet exploration and fast combat, where **everything is generated from
 parameters**: terrain, palettes, creatures, alien languages, lore, magic and
 technology.
 
-> Status: early scaffold. The rendering pipeline, procedural terrain and p2p
-> layer run; gameplay systems are on the [roadmap](docs/roadmap.md).
+> Status: 0.2 in progress. Walk a seeded cyberpunk city at night (textured
+> voxels, neon, bloom) over the p2p layer; gameplay systems are on the
+> [roadmap](docs/roadmap.md).
 
 ## Highlights
 
@@ -50,8 +51,9 @@ Useful flags (`universe --help` for all):
 | `--save-settings` | write the effective settings to `~/.config/universe/settings.toml` |
 | `--screenshot-after <s>`, `--exit-after <s>` | scripted screenshots, benchmarks, smoke tests |
 
-In game: `F1` help, `F3` frame-time overlay, `F4` cycle quality, `F11`
-fullscreen, `F12` screenshot, WASD/QE + mouse to fly.
+In game: click to capture the mouse (`Esc` releases), WASD walk, `Space`
+jump, `Shift` sprint; `F1` help, `F2` debug free camera, `F3` frame-time
+overlay, `F4` cycle quality, `F11` fullscreen, `F12` screenshot.
 
 ## Workspace
 

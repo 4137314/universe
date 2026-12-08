@@ -24,12 +24,20 @@ OuterCamera (Camera2d) ──renders──▶ window, scale 1/N
 pixels stay square and crisp at any window size. The canvas is resized on
 window or preset changes.
 
-Voxel chunks (32³) are generated and meshed on the async compute pool and
-streamed around the camera; colours come from a seeded palette with pixel-art
-hue shifting (cool shadows, warm highlights) baked into vertex colours, so
-chunks share one material and batch well.
+The world camera is HDR with TonyMcMapface tonemapping; bloom (medium+) and
+SSAO (high+) are added or removed live when the preset changes.
 
-Planned: outline/posterise post-process, per-vertex AO, greedy meshing, LOD
+`WorldParams::voxel_at` (`universe-procgen::city`) is the single source of
+truth for the world: wilderness terrain, or cyberpunk districts (street grid,
+towers with glass, panels and neon) where a low-frequency mask says so. Chunk
+generation, collision (`physics`) and spawning all read it.
+
+Voxel chunks (32³) are generated and meshed on the async compute pool and
+streamed around the camera. All chunks share one `StandardMaterial` built from
+a seeded texture atlas (`texture`): albedo, emissive and metallic-roughness
+tiles per material; vertex colours carry per-face baked light.
+
+Planned: per-voxel window variation, outline post-process, greedy meshing, LOD
 for distant chunks, GPU-instanced parametric props and creatures.
 
 ## Networking

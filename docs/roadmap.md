@@ -1,6 +1,6 @@
 # Roadmap
 
-## 0.1: Scaffold (current)
+## 0.1: Scaffold
 
 - [x] Cargo workspace, Nix flake, pinned toolchain
 - [x] Pixel canvas with integer upscaling and quality presets
@@ -9,15 +9,18 @@
 - [x] Fee schedule with exact settlement
 - [x] CI on Linux/Windows/macOS, release builds, `nix flake check`
 
-## 0.2: Looks
+## 0.2: Looks (current)
 
-- Outline and posterise post-process, per-vertex AO, greedy meshing
-- Day/night cycle, seeded skies and atmospheres
-- Distant-chunk LOD; benchmark scene and frame-time budget per preset (T480 target: 60 fps on `low`)
+- [x] Parametric PBR texture atlas (panels, concrete, wet asphalt, lit glass, neon)
+- [x] Seeded cyberpunk districts: street grid, towers, neon bands and lane markers
+- [x] HDR night lighting, tonemapping, bloom (medium+), SSAO (high+), tinted fog
+- [x] First-person player with gravity and voxel collision; free camera only on `F2`
+- [ ] Per-voxel window variation, outline post-process, greedy meshing
+- [ ] Distant-chunk LOD; benchmark scene and frame-time budget per preset (T480 target: 60 fps on `low`)
 
 ## 0.3: Play
 
-- Player controller, collision, digging and placing voxels
+- Digging and placing voxels
 - Inventory, crafting, survival stats
 - Parametric weapons and first combat
 
