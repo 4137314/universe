@@ -43,6 +43,9 @@ pub struct Cli {
     /// Quit after this many seconds (benchmarks, smoke tests).
     #[arg(long, value_name = "SECONDS")]
     pub exit_after: Option<f32>,
+    /// Start with the settings console open (UI smoke tests).
+    #[arg(long, hide = true)]
+    pub open_settings: bool,
 }
 
 /// Parses `WIDTHxHEIGHT` (both non-zero).
@@ -57,7 +60,7 @@ pub fn parse_window(s: &str) -> Result<[u32; 2], String> {
     Ok([dim(w)?, dim(h)?])
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(bevy::prelude::Resource, Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     pub seed: u64,
@@ -68,6 +71,12 @@ pub struct Settings {
     pub vsync: bool,
     pub online: bool,
     pub peers: Vec<String>,
+    /// Vertical field of view, degrees.
+    pub fov: f32,
+    /// Mouse-look multiplier.
+    pub sensitivity: f32,
+    /// Show the frame-time overlay at start.
+    pub perf: bool,
 }
 
 impl Default for Settings {
@@ -80,11 +89,27 @@ impl Default for Settings {
             vsync: true,
             online: false,
             peers: Vec::new(),
+            fov: 70.0,
+            sensitivity: 1.0,
+            perf: false,
         }
     }
 }
 
 impl Settings {
+    /// Writes the settings as TOML to `path` (or the default path); returns it.
+    pub fn save(&self, path: Option<PathBuf>) -> Result<PathBuf, String> {
+        let path = path
+            .or_else(Self::default_path)
+            .ok_or("no settings path (set --config or HOME)")?;
+        let text = toml::to_string_pretty(self).map_err(|e| e.to_string())?;
+        path.parent()
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .and_then(|()| std::fs::write(&path, text))
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+        Ok(path)
+    }
+
     #[must_use]
     pub fn default_path() -> Option<PathBuf> {
         let base = std::env::var_os("XDG_CONFIG_HOME")

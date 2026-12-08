@@ -15,7 +15,8 @@ use bevy::window::{MonitorSelection, PrimaryWindow, WindowMode};
 use universe_render::{Quality, WorldGen};
 
 const HELP: &str = "click capture mouse  Esc release  WASD walk  Space jump  Shift sprint\n\
-                    F1 help  F2 debug fly  F3 perf  F4 quality  F11 fullscreen  F12 screenshot";
+                    LMB mine  RMB place  1-9/wheel slot  F10 or : settings (vim keys)\n\
+                    F1 help  F2 noclip  F3 perf  F4 quality  F11 fullscreen  F12 screenshot";
 
 #[derive(Debug, Default)]
 pub struct ControlsPlugin;
@@ -37,7 +38,7 @@ const WARM_UP: f32 = 3.0;
 
 impl Plugin for ControlsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, (spawn_help, spawn_perf))
+        app.add_systems(Startup, (spawn_help, spawn_hint, spawn_perf))
             .add_systems(
                 Update,
                 (
@@ -56,17 +57,37 @@ impl Plugin for ControlsPlugin {
 fn spawn_help(mut commands: Commands, world: Res<WorldGen>) {
     commands.spawn((
         Text::new(format!("{HELP}\nseed {:#x}", world.world.seed.0)),
+        // Hidden until F1: the hotbar owns the bottom of the screen.
+        Visibility::Hidden,
         TextFont {
             font_size: FontSize::Px(14.0),
             ..default()
         },
         Node {
             position_type: PositionType::Absolute,
-            bottom: px(8),
+            bottom: px(72),
             left: px(8),
             ..default()
         },
         HelpText,
+    ));
+}
+
+/// Always-visible hint, top right, pointing at the hidden help.
+fn spawn_hint(mut commands: Commands) {
+    commands.spawn((
+        Text::new("F1 help   : settings"),
+        TextFont {
+            font_size: FontSize::Px(12.0),
+            ..default()
+        },
+        TextColor(Color::srgba(0.6, 0.7, 0.8, 0.7)),
+        Node {
+            position_type: PositionType::Absolute,
+            top: px(12),
+            right: px(12),
+            ..default()
+        },
     ));
 }
 
@@ -97,7 +118,7 @@ fn spawn_perf(mut commands: Commands) {
         },
         Node {
             position_type: PositionType::Absolute,
-            top: px(8),
+            top: px(70),
             left: px(8),
             ..default()
         },

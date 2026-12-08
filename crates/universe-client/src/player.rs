@@ -5,12 +5,16 @@ use bevy::input::mouse::AccumulatedMouseMotion;
 use bevy::prelude::*;
 use bevy::window::{CursorGrabMode, CursorOptions};
 use universe_procgen::physics::{Body, overlaps, spawn_point, step};
+use universe_procgen::voxel::Voxel;
 use universe_render::{WorldCamera, WorldGen};
+
+use crate::settings::Settings;
+use crate::settings_ui::ConsoleOpen;
+use crate::vitals::Vitals;
 
 const HALF: [f32; 3] = [0.3, 0.9, 0.3];
 /// Eye height above the body centre.
 const EYE: f32 = 0.7;
-const GRAVITY: f32 = 24.0;
 const WALK: f32 = 4.5;
 const SPRINT: f32 = 8.0;
 const JUMP: f32 = 8.0;
@@ -58,7 +62,8 @@ pub struct PlayerPlugin;
 
 impl Plugin for PlayerPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(PostStartup, spawn)
+        app.init_resource::<Vitals>()
+            .add_systems(PostStartup, spawn)
             .add_systems(Update, (grab_cursor, toggle_noclip, (look, walk).chain()));
     }
 }
@@ -94,8 +99,9 @@ fn grab_cursor(
     mut cursor: Single<&mut CursorOptions>,
     mouse: Res<ButtonInput<MouseButton>>,
     keys: Res<ButtonInput<KeyCode>>,
+    console: Option<Res<ConsoleOpen>>,
 ) {
-    if mouse.just_pressed(MouseButton::Left) {
+    if console.is_none() && mouse.just_pressed(MouseButton::Left) {
         cursor.visible = false;
         cursor.grab_mode = CursorGrabMode::Locked;
     }
@@ -108,36 +114,42 @@ fn grab_cursor(
 fn look(
     motion: Res<AccumulatedMouseMotion>,
     cursor: Single<&CursorOptions>,
+    settings: Res<Settings>,
     mut player: Single<&mut Player>,
 ) {
     if cursor.grab_mode == CursorGrabMode::None {
         return;
     }
-    player.yaw -= motion.delta.x * SENSITIVITY;
-    player.pitch = (player.pitch - motion.delta.y * SENSITIVITY).clamp(-PITCH_LIMIT, PITCH_LIMIT);
+    let k = SENSITIVITY * settings.sensitivity;
+    player.yaw -= motion.delta.x * k;
+    player.pitch = (player.pitch - motion.delta.y * k).clamp(-PITCH_LIMIT, PITCH_LIMIT);
 }
 
+#[allow(clippy::too_many_arguments)]
 fn walk(
     time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
     world: Res<WorldGen>,
+    console: Option<Res<ConsoleOpen>>,
+    mut vitals: ResMut<Vitals>,
     mut query: Single<(&mut Player, &mut Transform)>,
 ) {
     let (player, transform) = &mut *query;
+    let held = |k| console.is_none() && keys.pressed(k);
     let input = MoveInput {
-        forward: keys.pressed(KeyCode::KeyW),
-        back: keys.pressed(KeyCode::KeyS),
-        left: keys.pressed(KeyCode::KeyA),
-        right: keys.pressed(KeyCode::KeyD),
+        forward: held(KeyCode::KeyW),
+        back: held(KeyCode::KeyS),
+        left: held(KeyCode::KeyA),
+        right: held(KeyCode::KeyD),
     };
-    let sprint = keys.pressed(KeyCode::ShiftLeft);
     let dt = time.delta_secs().min(MAX_DT);
     let wish = wish_direction(player.yaw, input);
+    let sprint = held(KeyCode::ShiftLeft) && wish != Vec3::ZERO;
     let noclip = player.noclip;
     let body = &mut player.body;
     if noclip {
-        let vertical = f32::from(u8::from(keys.pressed(KeyCode::Space)))
-            - f32::from(u8::from(keys.pressed(KeyCode::ControlLeft)));
+        let vertical = f32::from(u8::from(held(KeyCode::Space)))
+            - f32::from(u8::from(held(KeyCode::ControlLeft)));
         let speed = if sprint { FLY * 4.0 } else { FLY };
         let v = (wish + Vec3::Y * vertical) * speed * dt;
         body.vel = [0.0; 3];
@@ -145,17 +157,42 @@ fn walk(
             *p += f64::from(d);
         }
     } else {
-        let speed = if sprint { SPRINT } else { WALK };
+        let sprinting = sprint && vitals.can_sprint();
+        let speed = if sprinting { SPRINT } else { WALK };
         body.vel[0] = wish.x * speed;
         body.vel[2] = wish.z * speed;
-        if body.grounded && keys.pressed(KeyCode::Space) {
+        if body.grounded && held(KeyCode::Space) {
             body.vel[1] = JUMP;
         }
-        let w = &world.world;
-        step(body, dt, GRAVITY, |x, y, z| w.voxel_at(x, y, z).is_solid());
+        let (was_grounded, falling) = (body.grounded, -body.vel[1]);
+        step(body, dt, world.world.planet.gravity, |x, y, z| {
+            world.voxel(x, y, z).is_solid()
+        });
+        if body.grounded && !was_grounded {
+            vitals.land(falling);
+        }
+        let in_lava = touches(body, &world, Voxel::LAVA);
+        vitals.tick(dt, sprinting, in_lava);
+        if vitals.dead() {
+            info!("you died; respawning");
+            *vitals = Vitals::default();
+            let w = &world.world;
+            let (x, z) = w.street_near(0, 0, SPAWN_SEARCH).unwrap_or((0, 0));
+            body.pos = spawn_point(w, x, z, HALF[1]);
+            body.vel = [0.0; 3];
+        }
     }
     transform.translation = eye(body);
     transform.rotation = Quat::from_euler(EulerRot::YXZ, player.yaw, player.pitch, 0.0);
+}
+
+/// Whether the body overlaps or stands on a voxel of `material`.
+fn touches(body: &Body, world: &WorldGen, material: Voxel) -> bool {
+    let feet = Body {
+        pos: [body.pos[0], body.pos[1] - 0.05, body.pos[2]],
+        ..*body
+    };
+    overlaps(&feet, |x, y, z| world.voxel(x, y, z) == material)
 }
 
 /// `F2`: noclip on/off. Landing inside solid voxels moves the body to the
@@ -169,12 +206,9 @@ fn toggle_noclip(
         return;
     }
     player.noclip = !player.noclip;
-    if !player.noclip {
-        let w = &world.world;
-        if overlaps(&player.body, |x, y, z| w.voxel_at(x, y, z).is_solid()) {
-            let [x, _, z] = player.body.pos.map(|p| p.floor() as i32);
-            player.body.pos = spawn_point(w, x, z, HALF[1]);
-        }
+    if !player.noclip && overlaps(&player.body, |x, y, z| world.voxel(x, y, z).is_solid()) {
+        let [x, _, z] = player.body.pos.map(|p| p.floor() as i32);
+        player.body.pos = spawn_point(&world.world, x, z, HALF[1]);
     }
 }
 

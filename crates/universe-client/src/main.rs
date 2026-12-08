@@ -1,10 +1,16 @@
 //! Universe game client.
 
 mod bench;
+mod console;
 mod controls;
+mod hud;
+mod interact;
+mod inventory;
 mod network;
 mod player;
 mod settings;
+mod settings_ui;
+mod vitals;
 
 use bevy::diagnostic::FrameTimeDiagnosticsPlugin;
 use bevy::prelude::*;
@@ -64,7 +70,16 @@ fn main() -> AppExit {
         controls::ControlsPlugin,
         player::PlayerPlugin,
     ))
+    .add_plugins((
+        interact::InteractPlugin,
+        hud::HudPlugin,
+        settings_ui::SettingsUiPlugin {
+            config: cli.config.clone(),
+            open: cli.open_settings,
+        },
+    ))
     .insert_resource(settings.quality)
+    .insert_resource(settings.clone())
     .insert_resource(WorldGen::new(Seed(settings.seed)));
 
     app.insert_resource(controls::Automation {
@@ -79,22 +94,13 @@ fn main() -> AppExit {
 }
 
 fn save_settings(cli: &Cli, settings: &Settings) -> AppExit {
-    let Some(path) = cli.config.clone().or_else(Settings::default_path) else {
-        eprintln!("universe: no settings path (set --config or HOME)");
-        return AppExit::error();
-    };
-    let text = toml::to_string_pretty(settings).expect("settings serialise");
-    let written = path
-        .parent()
-        .map_or(Ok(()), std::fs::create_dir_all)
-        .and_then(|()| std::fs::write(&path, text));
-    match written {
-        Ok(()) => {
+    match settings.save(cli.config.clone()) {
+        Ok(path) => {
             println!("{}", path.display());
             AppExit::Success
         }
         Err(e) => {
-            eprintln!("universe: {}: {e}", path.display());
+            eprintln!("universe: {e}");
             AppExit::error()
         }
     }
