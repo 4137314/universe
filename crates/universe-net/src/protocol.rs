@@ -5,7 +5,7 @@
 //! anything malformed is an error, never a panic.
 
 /// Highest voxel material id a peer may send (exclusive).
-pub const MATERIALS: u8 = 18;
+pub const MATERIALS: u8 = 21;
 /// Longest chat line, in bytes.
 pub const MAX_CHAT: usize = 200;
 /// Longest player name, in bytes.

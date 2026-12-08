@@ -5,12 +5,16 @@
 
 use bevy::prelude::*;
 use universe_procgen::biome::Biome;
-use universe_procgen::voxel::Voxel;
 use universe_render::{AtlasImage, WorldGen};
 use universe_render::{InWorld, WorldReady};
 
+use universe_procgen::craft::Item;
+use universe_procgen::matter::Tool;
+
+use crate::interact::Digging;
 use crate::inventory::{Inventory, SLOTS};
 use crate::player::Player;
+use crate::session::SaveNotice;
 use crate::vitals::{MAX, Vitals, compass};
 
 const CYAN: Color = Color::srgb(0.3, 1.0, 1.0);
@@ -50,7 +54,7 @@ impl Plugin for HudPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(WorldReady, spawn).add_systems(
             Update,
-            (vitals, heading, hotbar, damage_flash).in_set(InWorld),
+            (vitals, heading, hotbar, damage_flash, dig_line).in_set(InWorld),
         );
     }
 }
@@ -68,6 +72,47 @@ fn spawn(mut commands: Commands, atlas: Res<AtlasImage>) {
     spawn_compass(&mut commands);
     spawn_hotbar(&mut commands, &atlas);
     spawn_flash(&mut commands);
+    commands.spawn((
+        DigLine,
+        Text::default(),
+        font(14.0),
+        TextColor(Color::srgb(0.8, 0.95, 1.0)),
+        TextLayout::justify(Justify::Center),
+        Node {
+            position_type: PositionType::Absolute,
+            top: Val::Percent(54.0),
+            width: Val::Percent(100.0),
+            justify_content: JustifyContent::Center,
+            ..default()
+        },
+    ));
+}
+
+/// Dig progress and the latest dig or save message, under the crosshair.
+#[derive(Component)]
+struct DigLine;
+
+fn dig_line(
+    digging: Res<Digging>,
+    notice: Res<SaveNotice>,
+    mut line: Single<&mut Text, With<DigLine>>,
+) {
+    let mut out = String::new();
+    if digging.cell.is_some() && digging.progress > 0.0 {
+        let filled = (digging.progress.clamp(0.0, 1.0) * 20.0) as usize;
+        out = format!("[{}{}]", "#".repeat(filled), ".".repeat(20 - filled));
+    }
+    if digging.status_left > 0.0 {
+        out.push('\n');
+        out.push_str(&digging.status);
+    }
+    if notice.left > 0.0 {
+        out.push('\n');
+        out.push_str(&notice.text);
+    }
+    if line.0 != out {
+        line.0 = out;
+    }
 }
 
 fn spawn_crosshair(commands: &mut Commands) {
@@ -311,22 +356,31 @@ fn hotbar(
         };
     }
     for (slot, mut image, mut visibility) in &mut icons {
-        let voxel = inventory.hotbar[slot.0];
-        *visibility = if voxel == Voxel::AIR {
-            Visibility::Hidden
-        } else {
-            image.rect = Some(AtlasImage::tile_rect(voxel.0));
-            Visibility::Inherited
+        *visibility = match inventory.hotbar[slot.0] {
+            Some(Item::Block(v)) => {
+                image.rect = Some(AtlasImage::tile_rect(v.0));
+                Visibility::Inherited
+            }
+            _ => Visibility::Hidden,
         };
     }
     for (slot, mut text) in &mut counts {
-        let voxel = inventory.hotbar[slot.0];
-        let n = inventory.count(voxel);
-        text.0 = if voxel == Voxel::AIR {
-            String::new()
-        } else {
-            n.to_string()
+        text.0 = match inventory.hotbar[slot.0] {
+            None => String::new(),
+            Some(Item::Tool(t)) => tool_glyph(t).to_owned(),
+            Some(item) => inventory.cargo.count(item).to_string(),
         };
+    }
+}
+
+/// Short label for a tool in a hotbar slot.
+fn tool_glyph(tool: Tool) -> &'static str {
+    match tool {
+        Tool::Hands => "",
+        Tool::Shovel => "SHV",
+        Tool::Pickaxe => "PCK",
+        Tool::Drill => "DRL",
+        Tool::Manipulator => "PLS",
     }
 }
 

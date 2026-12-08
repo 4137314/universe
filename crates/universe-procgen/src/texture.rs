@@ -334,6 +334,76 @@ fn nature_texel(material: u8, x: u32, y: u32, seed: Seed, palette: &Palette, n: 
             }
             t
         }
+        _ => station_texel(material, x, y, n),
+    }
+}
+
+/// Crafting stations: readable at a glance by shape and colour.
+fn station_texel(material: u8, x: u32, y: u32, n: f32) -> Texel {
+    let edge = x == 0 || y == 0 || x == TILE - 1 || y == TILE - 1;
+    match material {
+        // Workbench: planked timber top, darker legs, a steel vice.
+        18 => {
+            let plank = if y.is_multiple_of(4) { 0.7 } else { 1.0 };
+            let vice = (10..14).contains(&x) && (2..5).contains(&y);
+            if vice {
+                return Texel {
+                    albedo: [120, 124, 130],
+                    emissive: [0; 3],
+                    roughness: unit(0.4),
+                    metallic: unit(0.9),
+                };
+            }
+            Texel::matte(scale([150, 104, 62], plank * (0.85 + 0.3 * n)), 0.9)
+        }
+        // Furnace: fire bricks with mortar lines and a glowing mouth.
+        19 => {
+            let mortar = y.is_multiple_of(4)
+                || (x + if (y / 4).is_multiple_of(2) { 0 } else { 4 }).is_multiple_of(8);
+            let mouth = (5..11).contains(&x) && (8..13).contains(&y);
+            if mouth {
+                let c = [255, (120.0 + 80.0 * n) as u8, 30];
+                return Texel {
+                    albedo: c,
+                    emissive: scale(c, 0.9),
+                    roughness: unit(0.8),
+                    metallic: 0,
+                };
+            }
+            let c = if mortar {
+                [150, 140, 125]
+            } else {
+                scale([160, 70, 48], 0.85 + 0.3 * n)
+            };
+            Texel::matte(c, 0.95)
+        }
+        // Fabricator: steel cabinet, cyan status screen, hazard stripe.
+        20 => {
+            let screen = (3..13).contains(&x) && (3..8).contains(&y);
+            let stripe = y >= TILE - 3 && ((x + y) >> 1).is_multiple_of(2);
+            if screen {
+                let c = [40, (200.0 + 50.0 * n) as u8, 220];
+                return Texel {
+                    albedo: c,
+                    emissive: scale(c, 0.7),
+                    roughness: unit(0.1),
+                    metallic: 0,
+                };
+            }
+            let c = if stripe {
+                [230, 190, 30]
+            } else if edge {
+                [60, 64, 70]
+            } else {
+                scale([150, 156, 164], 0.9 + 0.15 * n)
+            };
+            Texel {
+                albedo: c,
+                emissive: [0; 3],
+                roughness: unit(0.35),
+                metallic: unit(0.85),
+            }
+        }
         _ => Texel::matte([0; 3], 1.0),
     }
 }

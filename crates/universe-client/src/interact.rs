@@ -1,18 +1,23 @@
 //! Looking at, mining and placing voxels.
 //!
-//! `LMB` mines the targeted block into the inventory, `RMB` places the
-//! selected hotbar material against the targeted face, `1`–`9` and the mouse
-//! wheel pick the hotbar slot.
+//! Holding `LMB` digs the targeted block with the best tool carried: how long
+//! it takes follows the material's real strength and the tool's power (see
+//! `universe_procgen::matter`). `RMB` places the selected hotbar block
+//! against the targeted face; `1`–`9` and the mouse wheel pick the slot.
+
+use std::fmt::Write as _;
 
 use bevy::input::mouse::AccumulatedMouseScroll;
 use bevy::prelude::*;
 use bevy::window::{CursorGrabMode, CursorOptions};
+use universe_procgen::matter::{Tool, dig_time, material};
 use universe_procgen::physics::{Hit, overlaps, raycast};
 use universe_procgen::voxel::Voxel;
 use universe_render::InWorld;
 use universe_render::{DirtyChunks, WorldCamera, WorldGen};
 
-use crate::inventory::{Inventory, SLOTS};
+use crate::crafting::CraftingOpen;
+use crate::inventory::{Dug, Inventory, SLOTS};
 use crate::player::Player;
 use crate::settings_ui::ConsoleOpen;
 
@@ -23,6 +28,31 @@ const REACH: f32 = 6.0;
 #[derive(Resource, Debug, Default)]
 pub struct Target(pub Option<Hit>);
 
+/// Progress of the dig in hand, and a line for the HUD.
+#[derive(Resource, Debug, Default)]
+pub struct Digging {
+    pub cell: Option<[i32; 3]>,
+    /// Fraction done, `0..1`.
+    pub progress: f32,
+    pub status: String,
+    /// Seconds the status stays visible.
+    pub status_left: f32,
+}
+
+impl Digging {
+    fn say(&mut self, text: String) {
+        self.status = text;
+        self.status_left = 2.5;
+    }
+}
+
+/// The weakest tool that can dig `voxel`, for hints.
+fn tool_for(voxel: Voxel) -> Option<Tool> {
+    Tool::ALL
+        .into_iter()
+        .find(|&t| dig_time(t, voxel).is_some())
+}
+
 #[derive(Debug, Default)]
 pub struct InteractPlugin;
 
@@ -30,11 +60,14 @@ impl Plugin for InteractPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Target>()
             .init_resource::<Inventory>()
+            .init_resource::<Digging>()
             .add_systems(
                 Update,
                 (
                     aim,
-                    (mine_and_place, select_slot).run_if(not(resource_exists::<ConsoleOpen>)),
+                    (mine_and_place, select_slot)
+                        .run_if(not(resource_exists::<ConsoleOpen>))
+                        .run_if(not(resource_exists::<CraftingOpen>)),
                 )
                     .chain()
                     .in_set(InWorld),
@@ -66,6 +99,7 @@ fn aim(
 
 #[allow(clippy::too_many_arguments, reason = "Bevy system parameters")]
 fn mine_and_place(
+    time: Res<Time>,
     mouse: Res<ButtonInput<MouseButton>>,
     cursor: Single<&CursorOptions>,
     target: Res<Target>,
@@ -73,20 +107,62 @@ fn mine_and_place(
     mut world: ResMut<WorldGen>,
     mut dirty: ResMut<DirtyChunks>,
     mut inventory: ResMut<Inventory>,
+    mut digging: ResMut<Digging>,
     mut was_locked: Local<bool>,
 ) {
-    // The click that captures the mouse must not also mine.
+    digging.status_left = (digging.status_left - time.delta_secs()).max(0.0);
+    // The click that captures the mouse must not also dig.
     let locked = cursor.grab_mode != CursorGrabMode::None;
     let armed = *was_locked && locked;
     *was_locked = locked;
-    let Some(hit) = target.0.filter(|_| armed) else {
+    let hit = target.0.filter(|_| armed);
+    if !mouse.pressed(MouseButton::Left) || hit.is_none() {
+        digging.cell = None;
+        digging.progress = 0.0;
+    }
+    let Some(hit) = hit else {
         return;
     };
     let [x, y, z] = hit.cell;
-    if mouse.just_pressed(MouseButton::Left) {
+    if mouse.pressed(MouseButton::Left) {
         let voxel = world.voxel(x, y, z);
-        inventory.add(voxel);
-        world.set(hit.cell, Voxel::AIR, &mut dirty);
+        let tool = inventory.cargo.best_tool();
+        let Some(seconds) = dig_time(tool, voxel) else {
+            if mouse.just_pressed(MouseButton::Left) {
+                let what = material(voxel).map_or("this", |m| m.name);
+                let advice = tool_for(voxel).map_or_else(
+                    || format!("{what} cannot be dug"),
+                    |t| format!("{what} needs a {}", t.name()),
+                );
+                digging.say(advice);
+            }
+            return;
+        };
+        if digging.cell != Some(hit.cell) {
+            digging.cell = Some(hit.cell);
+            digging.progress = 0.0;
+        }
+        digging.progress += time.delta_secs() / seconds;
+        if digging.progress >= 1.0 {
+            digging.cell = None;
+            digging.progress = 0.0;
+            let line = match inventory.dig(voxel) {
+                Dug::Item(item) => format!("picked up {}", item.name()),
+                Dug::Resources { kept, lost } => {
+                    let parts: Vec<String> = kept
+                        .iter()
+                        .map(|(r, kg)| format!("{} {kg:.1} kg", r.symbol()))
+                        .collect();
+                    let mut line = format!("+ {}", parts.join("  "));
+                    if lost > 0.01 {
+                        let _ = write!(line, "   (cargo full: {lost:.1} kg dumped)");
+                    }
+                    line
+                }
+            };
+            digging.say(line);
+            world.set(hit.cell, Voxel::AIR, &mut dirty);
+        }
     } else if mouse.just_pressed(MouseButton::Right) {
         let cell: [i32; 3] = std::array::from_fn(|a| hit.cell[a] + hit.normal[a]);
         let into_player = overlaps(&player.body, |cx, cy, cz| [cx, cy, cz] == cell);

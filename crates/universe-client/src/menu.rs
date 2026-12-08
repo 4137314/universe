@@ -150,8 +150,7 @@ mod tests {
                 health: 100.0,
                 energy: 100.0,
             },
-            inventory: Vec::new(),
-            hotbar: Vec::new(),
+            inventory: crate::inventory::SavedInventory::default(),
             lexicon: Vec::new(),
         }
     }

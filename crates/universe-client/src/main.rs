@@ -4,6 +4,7 @@ mod avatar;
 mod bench;
 mod console;
 mod controls;
+mod crafting;
 mod creatures;
 mod hud;
 mod interact;
@@ -87,6 +88,7 @@ fn main() -> AppExit {
         creatures::CreaturesPlugin,
         avatar::AvatarPlugin,
         session::SessionPlugin,
+        crafting::CraftingPlugin,
         menu::screen::MenuPlugin,
         network::NetworkPlugin::new(&settings),
         settings_ui::SettingsUiPlugin {

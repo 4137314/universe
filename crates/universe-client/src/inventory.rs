@@ -1,164 +1,223 @@
-//! Survival inventory: mined blocks go in, placed blocks come out.
+//! What the player carries: resources by mass in the suit's cargo, items
+//! (tools, blocks, stations) by count, and a hotbar of items to place.
 
-use universe_procgen::voxel::{MATERIALS, Voxel};
+use bevy::prelude::Resource;
+use universe_procgen::craft::{Cargo, Item};
+use universe_procgen::matter::{self, Resource as Element};
+use universe_procgen::voxel::Voxel;
 
-/// Hotbar slots, in key order `1`–`9`.
 pub const SLOTS: usize = 9;
-/// Most blocks one slot holds.
-pub const STACK: u32 = 999;
 
-/// Block counts per material and the selected hotbar slot.
-#[derive(bevy::prelude::Resource, Debug, Clone, PartialEq, Eq)]
+#[derive(Resource, Debug, Clone, PartialEq, Default)]
 pub struct Inventory {
-    counts: [u32; MATERIALS],
-    /// Material shown in each hotbar slot (filled as new materials are mined).
-    pub hotbar: [Voxel; SLOTS],
+    pub cargo: Cargo,
+    /// Item shown in each hotbar slot (filled as items are obtained).
+    pub hotbar: [Option<Item>; SLOTS],
     pub selected: usize,
 }
 
-impl Default for Inventory {
-    fn default() -> Self {
-        Self {
-            counts: [0; MATERIALS],
-            hotbar: [Voxel::AIR; SLOTS],
-            selected: 0,
-        }
-    }
+/// Inventory as plain data for save files.
+#[derive(Debug, Clone, PartialEq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct SavedInventory {
+    /// `(resource name, kg)`.
+    pub resources: Vec<(String, f32)>,
+    /// `(item id, count)`.
+    pub items: Vec<(String, u32)>,
+    /// Item id per hotbar slot, `""` for empty.
+    pub hotbar: Vec<String>,
+}
+
+/// What digging a voxel gave the player.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Dug {
+    /// Resources stored, and kg that did not fit.
+    Resources {
+        kept: Vec<(Element, f32)>,
+        lost: f32,
+    },
+    /// A station or other item, picked up whole.
+    Item(Item),
 }
 
 impl Inventory {
-    /// Adds a mined block; returns false if it could not be stored.
-    pub fn add(&mut self, voxel: Voxel) -> bool {
-        let i = usize::from(voxel.0);
-        if voxel == Voxel::AIR || voxel == Voxel::LAVA || i >= MATERIALS || self.counts[i] >= STACK
-        {
-            return false;
+    /// Collects what digging `voxel` yields.
+    pub fn dig(&mut self, voxel: Voxel) -> Dug {
+        let station = [Voxel::WORKBENCH, Voxel::FURNACE, Voxel::FABRICATOR].contains(&voxel);
+        if station {
+            let item = Item::Block(voxel);
+            self.cargo.give(item, 1);
+            self.refresh_hotbar();
+            return Dug::Item(item);
         }
-        if !self.hotbar.contains(&voxel) {
-            let Some(free) = self.hotbar.iter().position(|&v| v == Voxel::AIR) else {
-                return false;
-            };
-            self.hotbar[free] = voxel;
-        }
-        self.counts[i] += 1;
-        true
-    }
-
-    /// Takes one block of the selected material, if any is left.
-    pub fn take_selected(&mut self) -> Option<Voxel> {
-        let voxel = self.hotbar[self.selected];
-        let count = self.counts.get_mut(usize::from(voxel.0))?;
-        if voxel == Voxel::AIR || *count == 0 {
-            return None;
-        }
-        *count -= 1;
-        Some(voxel)
-    }
-
-    #[must_use]
-    pub fn count(&self, voxel: Voxel) -> u32 {
-        self.counts.get(usize::from(voxel.0)).copied().unwrap_or(0)
-    }
-
-    /// Counts per material id and hotbar material ids, for saving.
-    #[must_use]
-    pub fn to_parts(&self) -> (Vec<u32>, Vec<u8>) {
-        (
-            self.counts.to_vec(),
-            self.hotbar.iter().map(|v| v.0).collect(),
-        )
-    }
-
-    /// Rebuilds from [`Inventory::to_parts`], clamping anything out of range.
-    #[must_use]
-    pub fn from_parts(counts: &[u32], hotbar: &[u8]) -> Self {
-        let mut inv = Self::default();
-        for (slot, &n) in inv.counts.iter_mut().zip(counts) {
-            *slot = n.min(STACK);
-        }
-        for (slot, &id) in inv.hotbar.iter_mut().zip(hotbar) {
-            let v = Voxel(id);
-            if usize::from(id) < MATERIALS && v != Voxel::LAVA {
-                *slot = v;
+        let mut kept = Vec::new();
+        let mut lost = 0.0;
+        for (r, kg) in matter::yields(voxel) {
+            let fit = self.cargo.store(r, kg);
+            lost += kg - fit;
+            if fit > 0.0 {
+                kept.push((r, fit));
             }
         }
-        inv
+        Dug::Resources { kept, lost }
+    }
+
+    /// Puts every carried item on the hotbar (if there is room) and clears
+    /// slots whose item ran out.
+    pub fn refresh_hotbar(&mut self) {
+        for slot in &mut self.hotbar {
+            if slot.is_some_and(|item| self.cargo.count(item) == 0) {
+                *slot = None;
+            }
+        }
+        let carried: Vec<Item> = self.cargo.items.keys().copied().collect();
+        for item in carried {
+            if self.hotbar.contains(&Some(item)) {
+                continue;
+            }
+            if let Some(free) = self.hotbar.iter_mut().find(|s| s.is_none()) {
+                *free = Some(item);
+            }
+        }
+    }
+
+    /// The block in the selected slot, if any is left.
+    #[must_use]
+    pub fn selected_block(&self) -> Option<Voxel> {
+        match self.hotbar[self.selected]? {
+            Item::Block(v) if self.cargo.count(Item::Block(v)) > 0 => Some(v),
+            _ => None,
+        }
+    }
+
+    /// Takes one of the selected block, to place it.
+    pub fn take_selected(&mut self) -> Option<Voxel> {
+        let v = self.selected_block()?;
+        self.cargo.take(Item::Block(v));
+        self.refresh_hotbar();
+        Some(v)
     }
 
     /// Moves the selection by `delta` slots, wrapping around.
     pub fn scroll(&mut self, delta: i32) {
         self.selected = (self.selected as i32 + delta).rem_euclid(SLOTS as i32) as usize;
     }
+
+    #[must_use]
+    pub fn to_saved(&self) -> SavedInventory {
+        SavedInventory {
+            resources: self
+                .cargo
+                .resources
+                .iter()
+                .map(|(r, &kg)| (r.name().to_owned(), kg))
+                .collect(),
+            items: self.cargo.items.iter().map(|(i, &n)| (i.id(), n)).collect(),
+            hotbar: self
+                .hotbar
+                .iter()
+                .map(|s| s.map_or_else(String::new, Item::id))
+                .collect(),
+        }
+    }
+
+    /// Rebuilds from a save, skipping unknown entries and clamping to capacity.
+    #[must_use]
+    pub fn from_saved(saved: &SavedInventory) -> Self {
+        let mut inv = Self::default();
+        for (name, kg) in &saved.resources {
+            if let Some(r) = Element::parse(name)
+                && kg.is_finite()
+            {
+                inv.cargo.store(r, *kg);
+            }
+        }
+        for (id, n) in &saved.items {
+            if let Some(item) = Item::parse(id) {
+                inv.cargo.give(item, *n);
+            }
+        }
+        for (slot, id) in inv.hotbar.iter_mut().zip(&saved.hotbar) {
+            *slot = Item::parse(id).filter(|&i| inv.cargo.count(i) > 0);
+        }
+        inv.refresh_hotbar();
+        inv
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use universe_procgen::matter::Tool;
 
     #[test]
-    fn mining_fills_slots_in_order() {
+    fn digging_stores_the_yield() {
         let mut inv = Inventory::default();
-        assert!(inv.add(Voxel::ROCK));
-        assert!(inv.add(Voxel::NEON));
-        assert!(inv.add(Voxel::ROCK));
-        assert_eq!(inv.hotbar[..3], [Voxel::ROCK, Voxel::NEON, Voxel::AIR]);
-        assert_eq!(inv.count(Voxel::ROCK), 2);
+        let Dug::Resources { kept, lost } = inv.dig(Voxel::ICE) else {
+            panic!("ice is not an item");
+        };
+        assert_eq!(kept.len(), 1);
+        assert!(lost.abs() < 1e-6);
+        assert!((inv.cargo.kg(Element::Water) - 917.0 * matter::SAMPLE).abs() < 1e-3);
     }
 
     #[test]
-    fn placing_consumes_the_selection() {
+    fn a_full_suit_loses_the_excess() {
         let mut inv = Inventory::default();
-        assert_eq!(inv.take_selected(), None);
-        inv.add(Voxel::GLASS);
+        inv.cargo.capacity = 1.0;
+        let Dug::Resources { lost, .. } = inv.dig(Voxel::ICE) else {
+            panic!();
+        };
+        assert!((lost - (9.17 - 1.0)).abs() < 1e-3, "{lost}");
+    }
+
+    #[test]
+    fn stations_are_picked_up_whole() {
+        let mut inv = Inventory::default();
+        assert_eq!(
+            inv.dig(Voxel::FURNACE),
+            Dug::Item(Item::Block(Voxel::FURNACE))
+        );
+        assert_eq!(inv.cargo.count(Item::Block(Voxel::FURNACE)), 1);
+        assert_eq!(inv.hotbar[0], Some(Item::Block(Voxel::FURNACE)));
+    }
+
+    #[test]
+    fn hotbar_follows_items() {
+        let mut inv = Inventory::default();
+        inv.cargo.give(Item::Tool(Tool::Pickaxe), 1);
+        inv.cargo.give(Item::Block(Voxel::GLASS), 2);
+        inv.refresh_hotbar();
+        assert!(inv.hotbar.contains(&Some(Item::Tool(Tool::Pickaxe))));
+        let glass = inv
+            .hotbar
+            .iter()
+            .position(|s| *s == Some(Item::Block(Voxel::GLASS)))
+            .unwrap();
+        inv.selected = glass;
         assert_eq!(inv.take_selected(), Some(Voxel::GLASS));
-        assert_eq!(inv.take_selected(), None, "only one was mined");
-        assert_eq!(inv.hotbar[0], Voxel::GLASS, "the slot keeps its material");
+        assert_eq!(inv.take_selected(), Some(Voxel::GLASS));
+        assert_eq!(inv.take_selected(), None);
+        assert_eq!(inv.hotbar[glass], None, "empty stacks leave the hotbar");
     }
 
     #[test]
-    fn air_and_lava_cannot_be_carried() {
+    fn saves_round_trip_and_reject_junk() {
         let mut inv = Inventory::default();
-        assert!(!inv.add(Voxel::AIR));
-        assert!(!inv.add(Voxel::LAVA));
-        assert_eq!(inv.hotbar, [Voxel::AIR; SLOTS]);
-    }
-
-    #[test]
-    fn stacks_and_slots_are_bounded() {
-        let mut inv = Inventory::default();
-        for _ in 0..STACK {
-            assert!(inv.add(Voxel::SAND));
-        }
-        assert!(!inv.add(Voxel::SAND), "stack full");
-        for m in 1..=SLOTS as u8 {
-            inv.add(Voxel(m));
-        }
-        let tenth = Voxel(SLOTS as u8 + 1);
-        assert!(!inv.add(tenth), "no free slot for a tenth material");
-    }
-
-    #[test]
-    fn scrolling_wraps() {
-        let mut inv = Inventory::default();
-        inv.scroll(-1);
-        assert_eq!(inv.selected, SLOTS - 1);
-        inv.scroll(2);
-        assert_eq!(inv.selected, 1);
-    }
-
-    #[test]
-    fn inventory_round_trips_and_rejects_junk() {
-        let mut inv = Inventory::default();
-        inv.add(Voxel::ROCK);
-        inv.add(Voxel::ROCK);
-        inv.add(Voxel::NEON);
-        let (counts, hotbar) = inv.to_parts();
-        let back = Inventory::from_parts(&counts, &hotbar);
-        assert_eq!(back.count(Voxel::ROCK), 2);
-        assert_eq!(back.count(Voxel::NEON), 1);
+        inv.dig(Voxel::PANEL);
+        inv.cargo.give(Item::Tool(Tool::Drill), 1);
+        inv.refresh_hotbar();
+        let back = Inventory::from_saved(&inv.to_saved());
+        assert_eq!(back.cargo, inv.cargo);
         assert_eq!(back.hotbar, inv.hotbar);
-        let junk = Inventory::from_parts(&[u32::MAX; 40], &[255; 20]);
-        assert_eq!(junk.count(Voxel::ROCK), STACK);
-        assert!(junk.hotbar.iter().all(|&v| v == Voxel::AIR));
+        let junk = SavedInventory {
+            resources: vec![("unobtainium".into(), 5.0), ("iron".into(), 1e9)],
+            items: vec![("tool:lightsaber".into(), 1)],
+            hotbar: vec!["block:14".into(); 20],
+        };
+        let j = Inventory::from_saved(&junk);
+        assert!(j.cargo.mass() <= j.cargo.capacity + 1e-3);
+        assert!(j.cargo.items.is_empty());
+        assert!(j.hotbar.iter().all(Option::is_none));
     }
 }

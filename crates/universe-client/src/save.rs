@@ -21,10 +21,9 @@ pub struct WorldState {
     /// Seconds since the Unix epoch of the last save.
     pub saved_at: u64,
     pub player: PlayerState,
-    /// Blocks held per material id.
-    pub inventory: Vec<u32>,
-    /// Material id in each hotbar slot.
-    pub hotbar: Vec<u8>,
+    /// Resources, items and hotbar.
+    #[serde(default)]
+    pub inventory: crate::inventory::SavedInventory,
     /// `(language, concept, times heard)`.
     pub lexicon: Vec<(u64, u8, u32)>,
 }
@@ -153,8 +152,11 @@ mod tests {
                 health: 80.0,
                 energy: 55.5,
             },
-            inventory: vec![0, 3, 0, 7],
-            hotbar: vec![1, 3, 0, 0, 0, 0, 0, 0, 0],
+            inventory: crate::inventory::SavedInventory {
+                resources: vec![("iron".into(), 2.5)],
+                items: vec![("tool:pickaxe".into(), 1)],
+                hotbar: vec!["tool:pickaxe".into()],
+            },
             lexicon: vec![(42, 0, 3), (42, 5, 1)],
         }
     }

@@ -7,10 +7,10 @@ use universe_core::Seed;
 pub const CHUNK: usize = 32;
 
 /// Number of voxel material ids, air included.
-pub const MATERIALS: usize = 18;
+pub const MATERIALS: usize = 21;
 
 /// A voxel's material id; `0` is empty space.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Default)]
 pub struct Voxel(pub u8);
 
 impl Voxel {
@@ -32,6 +32,10 @@ impl Voxel {
     pub const MOSS: Voxel = Voxel(15);
     pub const TRUNK: Voxel = Voxel(16);
     pub const LEAF: Voxel = Voxel(17);
+    /// Crafting stations, placed by the player.
+    pub const WORKBENCH: Voxel = Voxel(18);
+    pub const FURNACE: Voxel = Voxel(19);
+    pub const FABRICATOR: Voxel = Voxel(20);
 
     #[must_use]
     pub fn is_solid(self) -> bool {

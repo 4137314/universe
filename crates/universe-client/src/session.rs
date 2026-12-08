@@ -112,7 +112,7 @@ fn restore(
     player.eye_y = f32::NAN;
     vitals.health = s.player.health;
     vitals.energy = s.player.energy;
-    *inventory = Inventory::from_parts(&s.inventory, &s.hotbar);
+    *inventory = Inventory::from_saved(&s.inventory);
     lexicon.0 = universe_procgen::language::Knowledge::from_entries(&s.lexicon);
     commands.remove_resource::<Pending>();
 }
@@ -125,7 +125,6 @@ fn snapshot(
     inventory: &Inventory,
     lexicon: &Lexicon,
 ) -> WorldState {
-    let (counts, hotbar) = inventory.to_parts();
     WorldState {
         name: session.name.clone(),
         seed: session.seed,
@@ -139,8 +138,7 @@ fn snapshot(
             health: vitals.health,
             energy: vitals.energy,
         },
-        inventory: counts,
-        hotbar,
+        inventory: inventory.to_saved(),
         lexicon: lexicon.0.entries(),
     }
 }

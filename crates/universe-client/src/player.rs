@@ -9,6 +9,7 @@ use universe_procgen::voxel::Voxel;
 use universe_render::{InWorld, WorldReady};
 use universe_render::{WorldCamera, WorldGen};
 
+use crate::crafting::CraftingOpen;
 use crate::keymap::{Action, Keymap};
 use crate::movement::{JumpTimers, accelerate};
 use crate::settings::Settings;
@@ -125,8 +126,9 @@ fn grab_cursor(
     mouse: Res<ButtonInput<MouseButton>>,
     keys: Res<ButtonInput<KeyCode>>,
     console: Option<Res<ConsoleOpen>>,
+    crafting: Option<Res<CraftingOpen>>,
 ) {
-    if console.is_none() && mouse.just_pressed(MouseButton::Left) {
+    if console.is_none() && crafting.is_none() && mouse.just_pressed(MouseButton::Left) {
         cursor.visible = false;
         cursor.grab_mode = CursorGrabMode::Locked;
     }
