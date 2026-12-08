@@ -84,6 +84,60 @@ pub fn overlaps(body: &Body, solid: impl Fn(i32, i32, i32) -> bool) -> bool {
     (lo(0)..=hi(0)).any(|x| (lo(1)..=hi(1)).any(|y| (lo(2)..=hi(2)).any(|z| solid(x, y, z))))
 }
 
+/// The first solid cell a ray meets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Hit {
+    pub cell: [i32; 3],
+    /// Unit normal of the face the ray entered through (where to place a block).
+    pub normal: [i32; 3],
+}
+
+/// Walks the voxel grid along a ray (Amanatides–Woo) up to `max` voxels.
+#[must_use]
+pub fn raycast(
+    origin: [f64; 3],
+    dir: [f32; 3],
+    max: f32,
+    solid: impl Fn(i32, i32, i32) -> bool,
+) -> Option<Hit> {
+    let len = dir.iter().map(|d| d * d).sum::<f32>().sqrt();
+    if len == 0.0 {
+        return None;
+    }
+    let d = dir.map(|v| f64::from(v / len));
+    let mut cell = origin.map(|o| o.floor() as i32);
+    let step = d.map(|v| if v > 0.0 { 1 } else { -1 });
+    // Ray length to cross one cell on each axis, and to the first boundary.
+    let delta = d.map(|v| {
+        if v == 0.0 {
+            f64::INFINITY
+        } else {
+            1.0 / v.abs()
+        }
+    });
+    let mut t_max: [f64; 3] = std::array::from_fn(|a| {
+        let frac = origin[a] - origin[a].floor();
+        let to_edge = if d[a] > 0.0 { 1.0 - frac } else { frac };
+        to_edge * delta[a]
+    });
+    let mut normal = [0; 3];
+    let mut t = 0.0;
+    while t <= f64::from(max) {
+        if solid(cell[0], cell[1], cell[2]) {
+            return Some(Hit { cell, normal });
+        }
+        let a = (0..3)
+            .min_by(|&i, &j| t_max[i].total_cmp(&t_max[j]))
+            .unwrap_or(0);
+        t = t_max[a];
+        t_max[a] += delta[a];
+        cell[a] += step[a];
+        normal = [0; 3];
+        normal[a] = -step[a];
+    }
+    None
+}
+
 /// Centre of a body of `half_height` standing on the surface of column `(x, z)`.
 #[must_use]
 pub fn spawn_point(world: &WorldParams, x: i32, z: i32, half_height: f32) -> [f64; 3] {
@@ -173,6 +227,35 @@ mod tests {
         );
         let sunk = body([0.5, 0.5 + f64::from(HALF[1]), 0.5], [0.0; 3]);
         assert!(overlaps(&sunk, floor));
+    }
+
+    #[test]
+    fn ray_hits_the_floor_from_above() {
+        let hit = raycast([0.5, 3.5, 0.5], [0.0, -1.0, 0.0], 10.0, floor).unwrap();
+        assert_eq!(
+            hit,
+            Hit {
+                cell: [0, 0, 0],
+                normal: [0, 1, 0]
+            }
+        );
+    }
+
+    #[test]
+    fn ray_hits_a_wall_diagonally() {
+        let wall = |x: i32, _y: i32, _z: i32| x >= 5;
+        let hit = raycast([0.5, 0.5, 0.5], [1.0, 0.0, 0.6], 20.0, wall).unwrap();
+        assert_eq!(hit.cell[0], 5);
+        assert_eq!(hit.normal, [-1, 0, 0]);
+        assert_eq!(hit.cell[2], (0.5 + 4.5 * 0.6_f64).floor() as i32);
+    }
+
+    #[test]
+    fn ray_respects_its_reach() {
+        assert_eq!(raycast([0.5, 9.5, 0.5], [0.0, -1.0, 0.0], 4.0, floor), None);
+        let far = 20_000.5;
+        let hit = raycast([far, 3.5, far], [0.0, -1.0, 0.0], 10.0, floor).unwrap();
+        assert_eq!(hit.cell, [20_000, 0, 20_000]);
     }
 
     #[test]

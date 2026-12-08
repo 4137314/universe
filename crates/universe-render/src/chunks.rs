@@ -1,6 +1,7 @@
 //! Streams generated voxel chunks around the world camera.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use bevy::asset::RenderAssetUsages;
 use bevy::mesh::{Indices, PrimitiveTopology};
@@ -9,10 +10,11 @@ use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::tasks::{AsyncComputeTaskPool, Task, futures::check_ready};
 use universe_core::Seed;
 use universe_procgen::city::WorldParams;
+use universe_procgen::edits::Edits;
 use universe_procgen::mesh::{MeshData, mesh_chunk};
 use universe_procgen::palette::Palette;
 use universe_procgen::texture::{Atlas, TILE};
-use universe_procgen::voxel::{CHUNK, Chunk};
+use universe_procgen::voxel::{CHUNK, Chunk, Voxel};
 
 use crate::pixel::WorldCamera;
 use crate::quality::Quality;
@@ -27,6 +29,8 @@ const LAYERS: std::ops::RangeInclusive<i32> = 0..=3;
 pub struct WorldGen {
     pub world: WorldParams,
     pub palette: Palette,
+    /// Player changes; shared copy-on-write with in-flight chunk jobs.
+    pub edits: Arc<Edits>,
 }
 
 impl WorldGen {
@@ -35,9 +39,26 @@ impl WorldGen {
         Self {
             world: WorldParams::new(seed),
             palette: Palette::generate(seed, PALETTE_SLOTS),
+            edits: Arc::default(),
         }
     }
+
+    /// The voxel at a world cell, player edits included.
+    #[must_use]
+    pub fn voxel(&self, x: i32, y: i32, z: i32) -> Voxel {
+        self.edits.voxel_at(&self.world, [x, y, z])
+    }
+
+    /// Changes a cell and queues the affected chunks for remeshing.
+    pub fn set(&mut self, cell: [i32; 3], voxel: Voxel, dirty: &mut DirtyChunks) {
+        let chunks = Arc::make_mut(&mut self.edits).set(cell, voxel);
+        dirty.0.extend(chunks.into_iter().map(IVec3::from_array));
+    }
 }
+
+/// Chunks whose voxels changed and must be meshed again.
+#[derive(Resource, Debug, Default)]
+pub struct DirtyChunks(pub Vec<IVec3>);
 
 #[derive(Component)]
 struct ChunkJob(Task<MeshData>);
@@ -48,6 +69,21 @@ struct LoadedChunks(HashMap<IVec3, Entity>);
 #[derive(Resource)]
 struct ChunkMaterial(Handle<StandardMaterial>);
 
+/// The albedo atlas, for UI icons of voxel materials.
+#[derive(Resource, Debug, Clone)]
+pub struct AtlasImage {
+    pub albedo: Handle<Image>,
+}
+
+impl AtlasImage {
+    /// Pixel rectangle of a material's tile in the atlas.
+    #[must_use]
+    pub fn tile_rect(material: u8) -> Rect {
+        let x = f32::from(material) * TILE as f32;
+        Rect::new(x, 0.0, x + TILE as f32, TILE as f32)
+    }
+}
+
 /// Generates and meshes chunks on worker threads, unloads distant ones.
 #[derive(Debug, Default)]
 pub struct ChunkStreamingPlugin;
@@ -55,8 +91,12 @@ pub struct ChunkStreamingPlugin;
 impl Plugin for ChunkStreamingPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<LoadedChunks>()
+            .init_resource::<DirtyChunks>()
             .add_systems(Startup, setup_material)
-            .add_systems(Update, (request_chunks, finish_chunks, unload_chunks));
+            .add_systems(
+                Update,
+                (remesh_dirty, request_chunks, finish_chunks, unload_chunks).chain(),
+            );
     }
 }
 
@@ -73,7 +113,8 @@ fn atlas_image(data: Vec<u8>, width: u32, format: TextureFormat) -> Image {
         TextureDimension::D2,
         data,
         format,
-        RenderAssetUsages::RENDER_WORLD,
+        // The main-world copy (18 KiB) lets UI icons measure their tiles.
+        RenderAssetUsages::default(),
     )
 }
 
@@ -99,6 +140,9 @@ fn setup_material(
         atlas.size,
         TextureFormat::Rgba8Unorm,
     ));
+    commands.insert_resource(AtlasImage {
+        albedo: albedo.clone(),
+    });
     let material = materials.add(StandardMaterial {
         base_color: Color::WHITE,
         base_color_texture: Some(albedo),
@@ -134,26 +178,44 @@ fn request_chunks(
         .collect();
     wanted.sort_by_key(|c| (c.xz() - centre.xz()).length_squared());
 
-    let pool = AsyncComputeTaskPool::get();
     for coord in wanted.into_iter().take(quality.chunk_jobs_per_frame()) {
-        let wg = gen_params.clone();
-        let task = pool.spawn(async move {
-            let chunk = Chunk::generate(&wg.world, coord.to_array());
-            let base = coord * CHUNK as i32;
-            mesh_chunk(&chunk, |x, y, z| {
-                wg.world
-                    .voxel_at(base.x + x, base.y + y, base.z + z)
-                    .is_solid()
-            })
-        });
         let entity = commands
             .spawn((
-                ChunkJob(task),
+                spawn_job(&gen_params, coord),
                 Transform::from_translation((coord * CHUNK as i32).as_vec3()),
                 Visibility::default(),
             ))
             .id();
         loaded.0.insert(coord, entity);
+    }
+}
+
+fn spawn_job(world: &WorldGen, coord: IVec3) -> ChunkJob {
+    let (params, edits) = (world.world, Arc::clone(&world.edits));
+    ChunkJob(AsyncComputeTaskPool::get().spawn(async move {
+        let mut chunk = Chunk::generate(&params, coord.to_array());
+        edits.apply(&mut chunk);
+        let base = coord * CHUNK as i32;
+        mesh_chunk(&chunk, |x, y, z| {
+            edits
+                .voxel_at(&params, [base.x + x, base.y + y, base.z + z])
+                .is_solid()
+        })
+    }))
+}
+
+/// Re-meshes edited chunks in place; the old mesh stays until the new one is
+/// ready, so edits never flicker.
+fn remesh_dirty(
+    mut commands: Commands,
+    world: Res<WorldGen>,
+    mut dirty: ResMut<DirtyChunks>,
+    loaded: Res<LoadedChunks>,
+) {
+    for coord in dirty.0.drain(..) {
+        if let Some(&entity) = loaded.0.get(&coord) {
+            commands.entity(entity).insert(spawn_job(&world, coord));
+        }
     }
 }
 
@@ -182,7 +244,9 @@ fn finish_chunks(
         let mut e = commands.entity(entity);
         e.remove::<ChunkJob>();
         debug!("chunk ready: {} triangles", data.indices.len() / 3);
-        if !data.is_empty() {
+        if data.is_empty() {
+            e.remove::<(Mesh3d, MeshMaterial3d<StandardMaterial>)>();
+        } else {
             e.insert((
                 Mesh3d(meshes.add(to_bevy_mesh(data))),
                 MeshMaterial3d(material.0.clone()),

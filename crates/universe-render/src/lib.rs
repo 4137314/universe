@@ -12,6 +12,6 @@ pub mod pixel;
 pub mod quality;
 
 pub use atmosphere::AtmospherePlugin;
-pub use chunks::{ChunkStreamingPlugin, WorldGen};
+pub use chunks::{AtlasImage, ChunkStreamingPlugin, DirtyChunks, WorldGen};
 pub use pixel::{PixelCanvasPlugin, WorldCamera};
 pub use quality::Quality;
