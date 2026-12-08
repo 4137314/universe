@@ -45,10 +45,19 @@ fn face_uv(normal: [i32; 3], c: [f32; 3]) -> [f32; 2] {
     }
 }
 
-/// Builds one quad per voxel face that touches air. Chunk borders are treated as
-/// open, which is correct for isolated chunks and slightly conservative otherwise.
+/// Builds one quad per voxel face that touches air. `outside(x, y, z)` reports
+/// whether a cell just beyond the chunk (local coordinates, one of them out of
+/// `0..CHUNK`) is solid, so faces hidden by neighbouring chunks are skipped.
 #[must_use]
-pub fn mesh_chunk(chunk: &Chunk) -> MeshData {
+pub fn mesh_chunk(chunk: &Chunk, outside: impl Fn(i32, i32, i32) -> bool) -> MeshData {
+    let range = 0..CHUNK as i32;
+    let solid = |x: i32, y: i32, z: i32| {
+        if range.contains(&x) && range.contains(&y) && range.contains(&z) {
+            chunk.get(x, y, z).is_solid()
+        } else {
+            outside(x, y, z)
+        }
+    };
     let mut m = MeshData::default();
     let n = CHUNK as i32;
     for y in 0..n {
@@ -60,10 +69,7 @@ pub fn mesh_chunk(chunk: &Chunk) -> MeshData {
                 }
                 let [u0, v0, u1, v1] = Atlas::tile_uv(v.0);
                 for (normal, corners, light) in FACES {
-                    if chunk
-                        .get(x + normal[0], y + normal[1], z + normal[2])
-                        .is_solid()
-                    {
+                    if solid(x + normal[0], y + normal[1], z + normal[2]) {
                         continue;
                     }
                     let base = m.positions.len() as u32;
@@ -96,7 +102,7 @@ mod tests {
     fn single_voxel_has_six_faces() {
         let mut c = Chunk::empty([0, 0, 0]);
         c.set(3, 3, 3, Voxel::ROCK);
-        let m = mesh_chunk(&c);
+        let m = mesh_chunk(&c, |_, _, _| false);
         assert_eq!(m.positions.len(), 24);
         assert_eq!(m.indices.len(), 36);
     }
@@ -106,14 +112,14 @@ mod tests {
         let mut c = Chunk::empty([0, 0, 0]);
         c.set(3, 3, 3, Voxel::ROCK);
         c.set(4, 3, 3, Voxel::ROCK);
-        assert_eq!(mesh_chunk(&c).indices.len(), 10 * 6);
+        assert_eq!(mesh_chunk(&c, |_, _, _| false).indices.len(), 10 * 6);
     }
 
     #[test]
     fn uvs_stay_inside_their_tile() {
         let mut c = Chunk::empty([0, 0, 0]);
         c.set(3, 3, 3, Voxel::PANEL);
-        let m = mesh_chunk(&c);
+        let m = mesh_chunk(&c, |_, _, _| false);
         assert_eq!(m.uvs.len(), m.positions.len());
         let [u0, v0, u1, v1] = crate::texture::Atlas::tile_uv(Voxel::PANEL.0);
         for [u, v] in &m.uvs {
@@ -122,10 +128,19 @@ mod tests {
     }
 
     #[test]
+    fn faces_against_solid_neighbours_are_culled() {
+        let mut c = Chunk::empty([0, 0, 0]);
+        c.set(0, 0, 0, Voxel::ROCK);
+        // Everything outside the chunk is solid: only the 3 inner faces remain.
+        let m = mesh_chunk(&c, |_, _, _| true);
+        assert_eq!(m.indices.len(), 3 * 6);
+    }
+
+    #[test]
     fn triangles_face_outwards() {
         let mut c = Chunk::empty([0, 0, 0]);
         c.set(0, 0, 0, Voxel::ROCK);
-        let m = mesh_chunk(&c);
+        let m = mesh_chunk(&c, |_, _, _| false);
         for tri in m.indices.chunks(3) {
             let [a, b, cc] = [0, 1, 2].map(|i| m.positions[tri[i] as usize]);
             let u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];

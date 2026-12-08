@@ -22,6 +22,9 @@ pub struct Cli {
     /// Start in borderless fullscreen.
     #[arg(long)]
     pub fullscreen: bool,
+    /// Window size in physical pixels, e.g. `1280x720`.
+    #[arg(long, value_parser = parse_window)]
+    pub window: Option<[u32; 2]>,
     /// Disable vertical sync (uncapped frame rate, for benchmarking).
     #[arg(long)]
     pub no_vsync: bool,
@@ -42,12 +45,26 @@ pub struct Cli {
     pub exit_after: Option<f32>,
 }
 
+/// Parses `WIDTHxHEIGHT` (both non-zero).
+pub fn parse_window(s: &str) -> Result<[u32; 2], String> {
+    let (w, h) = s
+        .split_once(['x', 'X'])
+        .ok_or_else(|| format!("expected WIDTHxHEIGHT, got {s:?}"))?;
+    let dim = |v: &str| match v.trim().parse::<u32>() {
+        Ok(n) if n > 0 => Ok(n),
+        _ => Err(format!("invalid dimension {v:?} in {s:?}")),
+    };
+    Ok([dim(w)?, dim(h)?])
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     pub seed: u64,
     pub quality: Quality,
     pub fullscreen: bool,
+    /// Window size in physical pixels; the platform decides when absent.
+    pub window: Option<[u32; 2]>,
     pub vsync: bool,
     pub online: bool,
     pub peers: Vec<String>,
@@ -59,6 +76,7 @@ impl Default for Settings {
             seed: 0x5EED_0F01_2345_6789,
             quality: Quality::default(),
             fullscreen: false,
+            window: None,
             vsync: true,
             online: false,
             peers: Vec::new(),
@@ -98,6 +116,9 @@ impl Settings {
             self.quality = q;
         }
         self.fullscreen |= cli.fullscreen;
+        if cli.window.is_some() {
+            self.window = cli.window;
+        }
         self.vsync &= !cli.no_vsync;
         self.online |= cli.online || !cli.peers.is_empty();
         self.peers.extend(cli.peers.iter().cloned());
@@ -126,6 +147,15 @@ mod tests {
         assert_eq!(s.quality, Quality::Low);
         assert!(s.online, "a peer implies online");
         assert!(s.vsync);
+    }
+
+    #[test]
+    fn parses_window_sizes() {
+        assert_eq!(parse_window("1280x720"), Ok([1280, 720]));
+        assert_eq!(parse_window("640X360"), Ok([640, 360]));
+        assert!(parse_window("0x720").is_err());
+        assert!(parse_window("wide").is_err());
+        assert!(parse_window("1280x").is_err());
     }
 
     #[test]

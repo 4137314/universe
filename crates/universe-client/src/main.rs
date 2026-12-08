@@ -43,6 +43,10 @@ fn main() -> AppExit {
         },
         ..default()
     };
+    let mut window = window;
+    if let Some([w, h]) = settings.window {
+        window.resolution = (w, h).into();
+    }
 
     let mut app = App::new();
     app.add_plugins(

@@ -139,7 +139,12 @@ fn request_chunks(
         let wg = gen_params.clone();
         let task = pool.spawn(async move {
             let chunk = Chunk::generate(&wg.world, coord.to_array());
-            mesh_chunk(&chunk)
+            let base = coord * CHUNK as i32;
+            mesh_chunk(&chunk, |x, y, z| {
+                wg.world
+                    .voxel_at(base.x + x, base.y + y, base.z + z)
+                    .is_solid()
+            })
         });
         let entity = commands
             .spawn((
