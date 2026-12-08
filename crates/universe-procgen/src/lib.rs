@@ -16,6 +16,7 @@ pub mod matter;
 pub mod mesh;
 pub mod noise;
 pub mod palette;
+pub mod parkour;
 pub mod physics;
 pub mod society;
 pub mod sound;

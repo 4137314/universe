@@ -4,6 +4,7 @@
 use bevy::input::mouse::AccumulatedMouseMotion;
 use bevy::prelude::*;
 use bevy::window::{CursorGrabMode, CursorOptions};
+use universe_procgen::parkour::{ledge, wall_ahead};
 use universe_procgen::physics::{Body, overlaps, spawn_point, step_climbing};
 use universe_procgen::voxel::Voxel;
 use universe_render::{InWorld, WorldReady};
@@ -11,7 +12,7 @@ use universe_render::{WorldCamera, WorldGen};
 
 use crate::crafting::CraftingOpen;
 use crate::keymap::{Action, Keymap};
-use crate::movement::{JumpTimers, accelerate};
+use crate::movement::{JumpTimers, MANTLE_TIME, SLIDE_TIME, accelerate, mantle_path, slide_speed};
 use crate::settings::Settings;
 use crate::settings_ui::ConsoleOpen;
 use crate::vitals::Vitals;
@@ -28,6 +29,11 @@ const STEP: f32 = 1.05;
 const EYE_FOLLOW: f32 = 18.0;
 /// Debug noclip speed (sprint multiplies it by 4).
 const FLY: f32 = 12.0;
+/// Climbing speed up a wall, voxels/s, and its energy cost per second.
+const CLIMB: f32 = 3.2;
+/// How far the eye drops in a slide.
+const SLIDE_DUCK: f32 = 0.6;
+const CLIMB_COST: f32 = 30.0;
 /// Radians per pixel of mouse motion.
 const SENSITIVITY: f32 = 0.002;
 const PITCH_LIMIT: f32 = 1.5;
@@ -35,6 +41,9 @@ const PITCH_LIMIT: f32 = 1.5;
 const MAX_DT: f32 = 0.1;
 /// How far to look for a street to spawn on.
 const SPAWN_SEARCH: i32 = 2048;
+
+/// A pull-up in progress: from, to, fraction done.
+pub type Mantle = ([f64; 3], [f64; 3], f32);
 
 /// The player's simulated body and view angles, on the world camera.
 #[derive(Component, Debug)]
@@ -48,6 +57,14 @@ pub struct Player {
     pub jump: JumpTimers,
     /// Smoothed eye height, so stepping up a block glides instead of snapping.
     pub eye_y: f32,
+    /// Pull-up in progress: from, to, fraction done.
+    pub mantle: Option<Mantle>,
+    /// Slide in progress: seconds in, direction.
+    pub slide: Option<(f32, [f32; 2])>,
+    /// Climbing a wall this frame.
+    pub climbing: bool,
+    /// Sprinting this frame.
+    pub sprinting: bool,
 }
 
 /// Movement keys held this frame.
@@ -107,6 +124,10 @@ fn spawn(mut commands: Commands, camera: Single<Entity, With<WorldCamera>>, worl
         noclip: false,
         jump: JumpTimers::new(),
         eye_y: f32::NAN,
+        mantle: None,
+        slide: None,
+        climbing: false,
+        sprinting: false,
     };
     commands
         .entity(*camera)
@@ -186,8 +207,20 @@ fn walk(
         for (p, d) in body.pos.iter_mut().zip([v.x, v.y, v.z]) {
             *p += f64::from(d);
         }
+    } else if let Some((from, to, t)) = player.mantle {
+        let t = t + dt / MANTLE_TIME;
+        body.pos = mantle_path(from, to, t.min(1.0));
+        body.vel = [0.0; 3];
+        player.mantle = if t >= 1.0 {
+            body.grounded = true;
+            None
+        } else {
+            Some((from, to, t))
+        };
+        vitals.tick(dt, false, false);
     } else {
-        let sprinting = sprint && vitals.can_sprint();
+        let sprinting = sprint && vitals.can_sprint() && player.slide.is_none();
+        player.sprinting = sprinting;
         let speed = if sprinting { SPRINT } else { WALK };
         let [vx, vz] = accelerate(
             [body.vel[0], body.vel[2]],
@@ -198,6 +231,14 @@ fn walk(
         );
         body.vel[0] = vx;
         body.vel[2] = vz;
+        let crouch = keys.just_pressed(map.key(Action::Descend)) && console.is_none();
+        player.slide = slide(player.slide, body, sprinting, crouch, dt);
+        let reaching = input.forward && held(map.key(Action::Jump));
+        let (mantle, climbing) = free_run(body, player.yaw, reaching, &world, &mut vitals, dt);
+        if mantle.is_some() {
+            player.slide = None;
+        }
+        (player.mantle, player.climbing) = (mantle, climbing);
         if player.jump.tick(
             dt,
             body.grounded,
@@ -214,6 +255,7 @@ fn walk(
             vitals.land(falling);
         }
         let in_lava = touches(body, &world, Voxel::LAVA);
+        let sprinting = sprinting || player.climbing;
         vitals.tick(dt, sprinting, in_lava);
         if vitals.dead() {
             info!("you died; respawning");
@@ -224,7 +266,10 @@ fn walk(
             body.vel = [0.0; 3];
         }
     }
-    let target = eye(body);
+    let mut target = eye(body);
+    if player.slide.is_some() {
+        target.y -= SLIDE_DUCK;
+    }
     let snap = noclip || !player.eye_y.is_finite() || (player.eye_y - target.y).abs() > 3.0;
     player.eye_y = if snap {
         target.y
@@ -233,6 +278,60 @@ fn walk(
     };
     transform.translation = Vec3::new(target.x, player.eye_y, target.z);
     transform.rotation = Quat::from_euler(EulerRot::YXZ, player.yaw, player.pitch, 0.0);
+}
+
+/// Climbing and pulling up: with forward and jump held, a reachable ledge
+/// starts a pull-up, and a wall is climbed for as long as energy lasts.
+fn free_run(
+    body: &mut Body,
+    yaw: f32,
+    reaching: bool,
+    world: &WorldGen,
+    vitals: &mut Vitals,
+    dt: f32,
+) -> (Option<Mantle>, bool) {
+    if !reaching {
+        return (None, false);
+    }
+    let f = Quat::from_rotation_y(yaw) * Vec3::NEG_Z;
+    let facing = [f.x, f.z];
+    let solid = |x, y, z| world.voxel(x, y, z).is_solid();
+    if let Some(to) = ledge(body, facing, solid) {
+        return (Some((body.pos, to, 0.0)), false);
+    }
+    if !body.grounded && wall_ahead(body, facing, solid) && vitals.spend(CLIMB_COST * dt) {
+        body.vel[1] = body.vel[1].max(CLIMB);
+        return (None, true);
+    }
+    (None, false)
+}
+
+/// Advances a slide: starts one when crouching mid-sprint on the ground,
+/// drives the body along it, and ends it when time runs out or the ground
+/// is lost.
+fn slide(
+    slide: Option<(f32, [f32; 2])>,
+    body: &mut Body,
+    sprinting: bool,
+    crouch: bool,
+    dt: f32,
+) -> Option<(f32, [f32; 2])> {
+    let (t, dir) = match slide {
+        Some(s) => s,
+        None if sprinting && crouch && body.grounded => {
+            let [vx, _, vz] = body.vel;
+            let speed = vx.hypot(vz).max(1e-3);
+            (0.0, [vx / speed, vz / speed])
+        }
+        None => return None,
+    };
+    if t > SLIDE_TIME || !body.grounded {
+        return None;
+    }
+    let v = slide_speed(t, WALK);
+    body.vel[0] = dir[0] * v;
+    body.vel[2] = dir[1] * v;
+    Some((t + dt, dir))
 }
 
 /// Whether the body overlaps or stands on a voxel of `material`.

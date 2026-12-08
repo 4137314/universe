@@ -72,9 +72,70 @@ impl JumpTimers {
     }
 }
 
+/// Seconds a pull-up over a ledge takes.
+pub const MANTLE_TIME: f32 = 0.45;
+/// Seconds a slide lasts.
+pub const SLIDE_TIME: f32 = 0.8;
+/// Speed at the start of a slide, voxels/s.
+pub const SLIDE_SPEED: f32 = 11.0;
+
+/// Body centre `t` (`0..=1`) of the way through a pull-up from `from` to
+/// `to`: the body rises first, then rolls forward over the edge.
+#[must_use]
+pub fn mantle_path(from: [f64; 3], to: [f64; 3], t: f32) -> [f64; 3] {
+    let smooth = |a: f32, b: f32| {
+        let k = ((t - a) / (b - a)).clamp(0.0, 1.0);
+        f64::from(k * k * (3.0 - 2.0 * k))
+    };
+    let (up, over) = (smooth(0.0, 0.6), smooth(0.4, 1.0));
+    [
+        from[0] + (to[0] - from[0]) * over,
+        from[1] + (to[1] - from[1]) * up,
+        from[2] + (to[2] - from[2]) * over,
+    ]
+}
+
+/// Horizontal speed `t` seconds into a slide, ending at `end`.
+#[must_use]
+pub fn slide_speed(t: f32, end: f32) -> f32 {
+    let k = (t / SLIDE_TIME).clamp(0.0, 1.0);
+    // Friction bleeds speed fast at first, then eases into a run.
+    end + (SLIDE_SPEED - end) * (1.0 - k) * (1.0 - k)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[allow(clippy::float_cmp, reason = "the ends are exact")]
+    fn mantles_rise_then_roll_over() {
+        let (from, to) = ([0.0, 1.0, 0.0], [1.0, 3.0, 0.0]);
+        assert_eq!(mantle_path(from, to, 0.0), from);
+        assert_eq!(mantle_path(from, to, 1.0), to);
+        let mid = mantle_path(from, to, 0.6);
+        assert!((mid[1] - 3.0).abs() < 1e-6, "up by 60%: {mid:?}");
+        assert!(mid[0] < 0.5, "still mostly at the wall: {mid:?}");
+        let mut last = from;
+        for i in 1..=20 {
+            let p = mantle_path(from, to, i as f32 / 20.0);
+            assert!(p[1] >= last[1] - 1e-9 && p[0] >= last[0] - 1e-9, "monotone");
+            last = p;
+        }
+    }
+
+    #[test]
+    fn slides_burst_then_bleed_off() {
+        assert!(slide_speed(0.0, 4.5) > 10.0);
+        assert!((slide_speed(SLIDE_TIME, 4.5) - 4.5).abs() < 1e-3);
+        assert!(slide_speed(5.0, 4.5) <= 4.5 + 1e-3);
+        let mut last = f32::INFINITY;
+        for i in 0..=16 {
+            let v = slide_speed(i as f32 * SLIDE_TIME / 16.0, 4.5);
+            assert!(v <= last);
+            last = v;
+        }
+    }
 
     const DT: f32 = 1.0 / 60.0;
 
