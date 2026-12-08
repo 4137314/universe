@@ -18,7 +18,48 @@ universe-render = { path = "crates/universe-render" }
 universe-net = { path = "crates/universe-net" }
 universe-economy = { path = "crates/universe-economy" }
 
-bevy = { version = "0.20.1", default-features = false, features = ["3d", "ui", "png"] }
+# Only what the game uses: no glTF, scenes, animation, picking, audio,
+# gamepads or dev tools. Keeps the binary small and the build fast.
+bevy = { version = "0.20.1", default-features = false, features = [
+  # app and platform
+  "std",
+  "async_executor",
+  "multi_threaded",
+  "bevy_asset",
+  "bevy_log",
+  "bevy_winit",
+  "x11",
+  "wayland",
+  "keyboard",
+  "mouse",
+  # rendering
+  "bevy_render",
+  "bevy_core_pipeline",
+  "bevy_pbr",
+  "bevy_light",
+  "bevy_post_process",
+  "bevy_camera",
+  "bevy_color",
+  "bevy_image",
+  "bevy_mesh",
+  "bevy_shader",
+  "bevy_material",
+  "bevy_window",
+  "bevy_gizmos",
+  "bevy_gizmos_render",
+  "tonemapping_luts",
+  "ktx2",
+  "zstd_rust",
+  "hdr",
+  "png",
+  # HUD and pixel canvas
+  "bevy_text",
+  "default_font",
+  "bevy_ui",
+  "bevy_ui_render",
+  "bevy_sprite",
+  "bevy_sprite_render",
+] }
 libp2p = { version = "0.57.1" }
 tokio = { version = "1" }
 clap = { version = "4.6", features = ["derive"] }
@@ -54,7 +95,7 @@ opt-level = 1
 opt-level = 3
 
 [profile.release]
-lto = "thin"
+lto = "fat"
 codegen-units = 1
 strip = true
 panic = "abort"

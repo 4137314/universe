@@ -10,7 +10,6 @@ ignore = [
   # Unmaintained notices only (no vulnerability), both transitive with no
   # alternative inside the upstream crates. Revisit on libp2p/winit upgrades.
   { id = "RUSTSEC-2024-0436", reason = "paste: proc-macro via libp2p -> if-watch -> netlink-packet-core" },
-  { id = "RUSTSEC-2026-0192", reason = "ttf-parser: winit -> sctk-adwaita window decorations" },
 ]
 
 [bans]
