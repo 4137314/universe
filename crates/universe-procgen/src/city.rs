@@ -4,6 +4,7 @@
 //! world cell: chunk generation, collision and spawning all read it, so every
 //! peer agrees on the world without exchanging it.
 
+use crate::biome::{Biome, Planet};
 use crate::voxel::{TerrainParams, Voxel};
 use universe_core::Seed;
 
@@ -43,11 +44,57 @@ const PLAZA_CHANCE: f32 = 0.15;
 /// Low frequency of the district mask: districts span a few hundred voxels.
 const DISTRICT_FREQUENCY: f32 = 1.0 / 320.0;
 
+/// Width of the band, in district-mask units, over which wild terrain eases
+/// down to city level, so districts are not sunk in cliff-walled basins.
+const EDGE_BLEND: f32 = 0.15;
+/// Lakes (ice, lava) fill wild terrain below this fraction of the relief.
+const LAKE_LEVEL: f32 = 0.3;
+/// Trees stand at most one per `TREE_CELL`² cell.
+const TREE_CELL: i32 = 7;
+
 /// What a column contains; computed once per column, queried per voxel.
 #[derive(Debug, Clone, Copy)]
 enum Column {
-    Wild { height: i32, crystal: bool },
+    Wild(Wild),
     City { ground: i32, cell: Cell },
+}
+
+/// A wilderness column, bottom to top: rock, `under`, `top`, then liquid up to
+/// `fill`, a trunk up to `trunk`, leaves over `leaves` and crystal pillars.
+#[derive(Debug, Clone, Copy)]
+struct Wild {
+    height: i32,
+    top: Voxel,
+    under: Voxel,
+    liquid: Voxel,
+    fill: i32,
+    crystal: i32,
+    trunk: i32,
+    leaves: (i32, i32),
+}
+
+impl Wild {
+    fn surface(&self) -> i32 {
+        let mut s = self.height.max(self.fill).max(self.height + self.crystal);
+        s = s.max(self.trunk);
+        if self.leaves.0 <= self.leaves.1 {
+            s = s.max(self.leaves.1);
+        }
+        s
+    }
+}
+
+/// Ground, subsoil, lake liquid and tree chance of a biome.
+fn biome_materials(biome: Biome) -> (Voxel, Voxel, Option<Voxel>, f32) {
+    match biome {
+        Biome::Plains => (Voxel::SURFACE, Voxel::SOIL, None, 0.08),
+        Biome::Desert => (Voxel::SAND, Voxel::SAND, None, 0.0),
+        Biome::Tundra => (Voxel::SNOW, Voxel::SOIL, Some(Voxel::ICE), 0.03),
+        Biome::Glacier => (Voxel::SNOW, Voxel::ICE, Some(Voxel::ICE), 0.0),
+        Biome::Jungle => (Voxel::MOSS, Voxel::SOIL, None, 0.75),
+        Biome::Volcanic => (Voxel::BASALT, Voxel::BASALT, Some(Voxel::LAVA), 0.0),
+        Biome::CrystalField => (Voxel::ROCK, Voxel::ROCK, None, 0.0),
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -69,6 +116,7 @@ enum Cell {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct WorldParams {
     pub seed: Seed,
+    pub planet: Planet,
     pub terrain: TerrainParams,
     pub city: CityParams,
 }
@@ -78,32 +126,124 @@ impl WorldParams {
     pub fn new(seed: Seed) -> Self {
         Self {
             seed,
+            planet: Planet::for_seed(seed),
             terrain: TerrainParams::for_planet(seed),
             city: CityParams::for_planet(seed),
         }
     }
 
-    /// Whether a column belongs to a city district.
-    #[must_use]
-    pub fn in_city(&self, x: i32, z: i32) -> bool {
+    fn district_mask(&self, x: i32, z: i32) -> f32 {
         let mask = crate::noise::Fbm {
             octaves: 3,
             frequency: DISTRICT_FREQUENCY,
             lacunarity: 2.0,
             gain: 0.5,
         };
-        mask.sample(self.seed.derive("districts"), x as f32, z as f32) > 1.0 - self.city.density
+        mask.sample(self.seed.derive("districts"), x as f32, z as f32)
+    }
+
+    /// Whether a column belongs to a city district.
+    #[must_use]
+    pub fn in_city(&self, x: i32, z: i32) -> bool {
+        self.district_mask(x, z) > 1.0 - self.city.density
+    }
+
+    fn city_ground(&self) -> i32 {
+        self.terrain.base_height.floor() as i32
+    }
+
+    /// Ground height of a wild column, eased towards city level near districts.
+    #[must_use]
+    pub fn wild_height(&self, x: i32, z: i32) -> i32 {
+        let ground = self.city_ground();
+        let h = self.terrain.height_at(self.seed, x, z);
+        let s = ((1.0 - self.city.density - self.district_mask(x, z)) / EDGE_BLEND).clamp(0.0, 1.0);
+        let k = s * s * (3.0 - 2.0 * s);
+        ground + ((h - ground) as f32 * k).round() as i32
+    }
+
+    fn lake_level(&self) -> i32 {
+        (self.terrain.base_height + self.terrain.amplitude * LAKE_LEVEL).floor() as i32
+    }
+
+    fn wild(&self, x: i32, z: i32) -> Wild {
+        let height = self.wild_height(x, z);
+        let biome = self.planet.biome_at(self.seed, x, z);
+        let (top, under, liquid, _) = biome_materials(biome);
+        let mut w = Wild {
+            height,
+            top,
+            under,
+            liquid: liquid.unwrap_or(Voxel::AIR),
+            fill: height,
+            crystal: 0,
+            trunk: i32::MIN,
+            leaves: (0, -1),
+        };
+        if liquid.is_some() && height < self.lake_level() {
+            w.fill = self.lake_level();
+            return w;
+        }
+        self.grow_trees(x, z, &mut w);
+        if w.trunk == i32::MIN {
+            let mut rng = self.seed.derive("terrain").derive_coords([x, 0, z]).rng();
+            let (chance, tallest) = if biome == Biome::CrystalField {
+                (0.08, 5)
+            } else {
+                (self.terrain.crystal_density, 1)
+            };
+            if rng.next_f32() < chance {
+                w.crystal = 1 + (rng.next_u64() % tallest) as i32;
+            }
+        }
+        w
+    }
+
+    /// Trunk and canopy of any tree within reach of column `(x, z)`.
+    fn grow_trees(&self, x: i32, z: i32, w: &mut Wild) {
+        const REACH: i32 = 2;
+        let cells = |v: i32| (v - REACH).div_euclid(TREE_CELL)..=(v + REACH).div_euclid(TREE_CELL);
+        for cx in cells(x) {
+            for cz in cells(z) {
+                let mut rng = self.seed.derive("trees").derive_coords([cx, 0, cz]).rng();
+                let tx = cx * TREE_CELL + 1 + (rng.next_u64() % 5) as i32;
+                let tz = cz * TREE_CELL + 1 + (rng.next_u64() % 5) as i32;
+                let roll = rng.next_f32();
+                let trunk_height = 4 + (rng.next_u64() % 4) as i32;
+                let d2 = (tx - x).pow(2) + (tz - z).pow(2);
+                if d2 > 5 || self.in_city(tx, tz) {
+                    continue;
+                }
+                let (_, _, liquid, chance) =
+                    biome_materials(self.planet.biome_at(self.seed, tx, tz));
+                let ground = self.wild_height(tx, tz);
+                if roll >= chance || (liquid.is_some() && ground < self.lake_level()) {
+                    continue;
+                }
+                let crown = ground + trunk_height;
+                let span = match d2 {
+                    0 => {
+                        w.trunk = w.trunk.max(crown - 1);
+                        (crown, crown + 1)
+                    }
+                    1 | 2 => (crown - 1, crown + 1),
+                    _ => (crown - 1, crown),
+                };
+                w.leaves = if w.leaves.0 > w.leaves.1 {
+                    span
+                } else {
+                    (w.leaves.0.min(span.0), w.leaves.1.max(span.1))
+                };
+            }
+        }
     }
 
     fn column(&self, x: i32, z: i32) -> Column {
         if !self.in_city(x, z) {
-            let height = self.terrain.height_at(self.seed, x, z);
-            let rng_seed = self.seed.derive("terrain").derive_coords([x, 0, z]);
-            let crystal = rng_seed.rng().next_f32() < self.terrain.crystal_density;
-            return Column::Wild { height, crystal };
+            return Column::Wild(self.wild(x, z));
         }
         let c = &self.city;
-        let ground = self.terrain.base_height.floor() as i32;
+        let ground = self.city_ground();
         let (bx, bz) = (x.rem_euclid(c.block), z.rem_euclid(c.block));
         let cell = if bx < c.street || bz < c.street {
             // Glowing lane markers, dashed, down the middle of each street.
@@ -150,7 +290,7 @@ impl WorldParams {
     #[must_use]
     pub fn surface_at(&self, x: i32, z: i32) -> i32 {
         match self.column(x, z) {
-            Column::Wild { height, crystal } => height + i32::from(crystal),
+            Column::Wild(w) => w.surface(),
             Column::City {
                 ground,
                 cell: Cell::Tower { top, .. },
@@ -206,12 +346,15 @@ impl WorldParams {
 impl Column {
     fn voxel(self, y: i32) -> Voxel {
         match self {
-            Column::Wild { height, crystal } => match height - y {
-                -1 if crystal => Voxel::CRYSTAL,
-                d if d < 0 => Voxel::AIR,
-                0 => Voxel::SURFACE,
-                1..=3 => Voxel::SOIL,
-                _ => Voxel::ROCK,
+            Column::Wild(w) => match w.height - y {
+                0 => w.top,
+                1..=3 => w.under,
+                d if d > 3 => Voxel::ROCK,
+                _ if y <= w.fill => w.liquid,
+                _ if y <= w.trunk => Voxel::TRUNK,
+                _ if (w.leaves.0..=w.leaves.1).contains(&y) => Voxel::LEAF,
+                _ if y <= w.height + w.crystal => Voxel::CRYSTAL,
+                _ => Voxel::AIR,
             },
             Column::City { ground, cell } => {
                 if y < ground - 6 {
@@ -268,6 +411,7 @@ impl Column {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::biome::{Biome, PlanetKind};
     use crate::voxel::{CHUNK, Chunk};
 
     /// Columns on a spiral-free grid around the origin, enough to cross districts.
@@ -326,12 +470,10 @@ mod tests {
         let (x, z) = columns()
             .find(|&(x, z)| !w.in_city(x, z))
             .expect("some wilderness");
-        let h = w.terrain.height_at(w.seed, x, z);
-        assert!(
-            w.surface_at(x, z) == h || w.surface_at(x, z) == h + 1,
-            "crystal or ground"
-        );
-        assert_eq!(w.voxel_at(x, h, z), Voxel::SURFACE);
+        let h = w.wild_height(x, z);
+        let (top, ..) = biome_materials(w.planet.biome_at(w.seed, x, z));
+        assert_eq!(w.voxel_at(x, h, z), top);
+        assert_eq!(w.voxel_at(x, h - 4, z), Voxel::ROCK);
     }
 
     #[test]
@@ -344,6 +486,72 @@ mod tests {
                 Voxel::ASPHALT,
                 "seed {seed}"
             );
+        }
+    }
+
+    fn world_of(kind: PlanetKind, seed: u64) -> WorldParams {
+        let mut w = WorldParams::new(Seed(seed));
+        w.planet.kind = kind;
+        w
+    }
+
+    /// Top voxel of the first wild column of `biome`, if any.
+    fn wild_top(w: &WorldParams, biome: Biome) -> Option<Voxel> {
+        (-60..60)
+            .flat_map(|i| (-60..60).map(move |j| (i * 23, j * 23)))
+            .find(|&(x, z)| !w.in_city(x, z) && w.planet.biome_at(w.seed, x, z) == biome)
+            .map(|(x, z)| w.voxel_at(x, w.wild_height(x, z), z))
+    }
+
+    #[test]
+    fn biomes_have_their_own_ground() {
+        let cases = [
+            (PlanetKind::Desert, Biome::Desert, &[Voxel::SAND][..]),
+            (
+                PlanetKind::Frozen,
+                Biome::Tundra,
+                &[Voxel::SNOW, Voxel::ICE][..],
+            ),
+            (PlanetKind::Jungle, Biome::Jungle, &[Voxel::MOSS][..]),
+            (
+                PlanetKind::Volcanic,
+                Biome::Volcanic,
+                &[Voxel::BASALT, Voxel::LAVA][..],
+            ),
+        ];
+        for (kind, biome, expected) in cases {
+            let top = (1..6)
+                .find_map(|s| wild_top(&world_of(kind, s), biome))
+                .unwrap_or_else(|| panic!("no {biome:?} on {kind:?} planets"));
+            assert!(expected.contains(&top), "{biome:?} ground is {top:?}");
+        }
+    }
+
+    #[test]
+    fn jungles_grow_trees() {
+        let w = world_of(PlanetKind::Jungle, 2);
+        // Dense scan: trees sit on a 7-voxel grid that a sparse sample would miss.
+        let dense = (-300..300).flat_map(|x| (-40..40).map(move |z| (x, z * 5)));
+        let tree = dense.into_iter().find(|&(x, z)| {
+            let h = w.wild_height(x, z);
+            !w.in_city(x, z) && w.voxel_at(x, h + 1, z) == Voxel::TRUNK
+        });
+        let (x, z) = tree.expect("a tree trunk");
+        let top = w.surface_at(x, z);
+        assert_eq!(w.voxel_at(x, top, z), Voxel::LEAF, "canopy over the trunk");
+    }
+
+    #[test]
+    fn city_edges_are_walkable() {
+        for seed in 1..=6 {
+            let w = WorldParams::new(Seed(seed));
+            let ground = w.terrain.base_height.floor() as i32;
+            for (x, z) in columns() {
+                if w.in_city(x, z) && !w.in_city(x + 1, z) {
+                    let step = (w.wild_height(x + 1, z) - ground).abs();
+                    assert!(step <= 1, "seed {seed} cliff of {step} at ({x},{z})");
+                }
+            }
         }
     }
 

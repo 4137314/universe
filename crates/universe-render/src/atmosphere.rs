@@ -9,6 +9,8 @@ use bevy::pbr::ScreenSpaceAmbientOcclusion;
 use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
 
+use universe_procgen::biome::PlanetKind;
+
 use crate::chunks::WorldGen;
 use crate::pixel::WorldCamera;
 use crate::quality::Quality;
@@ -38,10 +40,23 @@ fn sky(world: &WorldGen) -> Color {
     )
 }
 
-/// Fog: city light scattered in haze, a purple-magenta glow.
+/// Linear-RGB haze tint that identifies a kind of planet at a glance.
+fn kind_tint(kind: PlanetKind) -> [f32; 3] {
+    match kind {
+        PlanetKind::Temperate => [0.025, 0.012, 0.04], // neon purple smog
+        PlanetKind::Desert => [0.045, 0.026, 0.012],   // amber dust
+        PlanetKind::Frozen => [0.022, 0.032, 0.05],    // ice-blue mist
+        PlanetKind::Volcanic => [0.05, 0.014, 0.008],  // ember red ash
+        PlanetKind::Jungle => [0.012, 0.035, 0.028],   // teal spores
+        PlanetKind::Crystalline => [0.035, 0.018, 0.055], // violet shimmer
+    }
+}
+
+/// Fog: city light scattered in the planet's haze.
 fn haze(world: &WorldGen) -> Color {
     let c = world.palette.ramp(3)[1];
-    Color::linear_rgb(c[0] * 0.08 + 0.025, c[1] * 0.05 + 0.012, c[2] * 0.08 + 0.04)
+    let t = kind_tint(world.world.planet.kind);
+    Color::linear_rgb(c[0] * 0.06 + t[0], c[1] * 0.04 + t[1], c[2] * 0.06 + t[2])
 }
 
 fn setup(mut commands: Commands, world: Res<WorldGen>, quality: Res<Quality>) {
@@ -124,6 +139,21 @@ fn apply_quality(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_planet_kind_has_its_own_haze() {
+        use universe_procgen::biome::PlanetKind;
+        let tints: Vec<[u32; 3]> = PlanetKind::ALL
+            .iter()
+            .map(|&k| kind_tint(k).map(|c| (c * 100.0) as u32))
+            .collect();
+        for (i, a) in tints.iter().enumerate() {
+            assert!(
+                tints[i + 1..].iter().all(|b| a != b),
+                "duplicate tint {a:?}"
+            );
+        }
+    }
 
     #[test]
     fn leaving_ssao_presets_drops_its_prepasses() {

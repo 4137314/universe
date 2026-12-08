@@ -18,11 +18,7 @@ universe-render = { path = "crates/universe-render" }
 universe-net = { path = "crates/universe-net" }
 universe-economy = { path = "crates/universe-economy" }
 
-bevy = { version = "0.20.1", default-features = false, features = [
-  "3d",
-  "ui",
-  "png",
-] }
+bevy = { version = "0.20.1", default-features = false, features = ["3d", "ui", "png"] }
 libp2p = { version = "0.57.1" }
 tokio = { version = "1" }
 clap = { version = "4.6", features = ["derive"] }
