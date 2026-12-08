@@ -10,11 +10,25 @@ use universe_core::Seed;
 
 /// Edge length of one material tile, in texels.
 pub const TILE: u32 = 16;
+/// Seeded variants of every tile, stacked as rows, so neighbouring voxels of
+/// one material do not repeat the same pattern.
+pub const VARIANTS: u32 = 4;
+
+/// The variant a world cell uses: a cheap, well-mixed hash of its coordinates.
+#[must_use]
+pub fn variant_of(cell: [i32; 3]) -> u8 {
+    let h = universe_core::splitmix64(
+        (cell[0] as u64).wrapping_mul(0x9E37_79B9)
+            ^ (cell[1] as u64).wrapping_mul(0x85EB_CA6B) << 21
+            ^ (cell[2] as u64).wrapping_mul(0xC2B2_AE35) << 42,
+    );
+    (h % u64::from(VARIANTS)) as u8
+}
 
 /// Generated texture atlas.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Atlas {
-    /// Width in texels (`TILE * MATERIALS`); the height is `TILE`.
+    /// Width in texels (`TILE * MATERIALS`); the height is `TILE * VARIANTS`.
     pub size: u32,
     pub albedo: Vec<u8>,
     pub emissive: Vec<u8>,
@@ -26,7 +40,7 @@ impl Atlas {
     #[must_use]
     pub fn generate(seed: Seed, palette: &Palette) -> Self {
         let size = TILE * MATERIALS as u32;
-        let len = (size * TILE * 4) as usize;
+        let len = (size * TILE * VARIANTS * 4) as usize;
         let mut atlas = Self {
             size,
             albedo: vec![0; len],
@@ -41,12 +55,15 @@ impl Atlas {
             1 => 0.5,
             _ => rng.next_f32(),
         };
-        for material in 0..MATERIALS as u8 {
-            let tile_seed = seed.derive_coords([i32::from(material), 0, 0]);
+        for (material, variant) in
+            (0..MATERIALS as u8).flat_map(|m| (0..VARIANTS).map(move |v| (m, v)))
+        {
+            let tile_seed = seed.derive_coords([i32::from(material), variant as i32, 0]);
             for y in 0..TILE {
                 for x in 0..TILE {
                     let t = texel(material, x, y, tile_seed, palette, neon_hue);
-                    let i = ((y * size + u32::from(material) * TILE + x) * 4) as usize;
+                    let row = variant * TILE + y;
+                    let i = ((row * size + u32::from(material) * TILE + x) * 4) as usize;
                     atlas.albedo[i..i + 4].copy_from_slice(&[
                         t.albedo[0],
                         t.albedo[1],
@@ -66,18 +83,20 @@ impl Atlas {
         atlas
     }
 
-    /// Texture coordinates of a material's tile: `[u0, v0, u1, v1]`, inset by a
+    /// Texture coordinates of a material variant's tile: `[u0, v0, u1, v1]`, inset by a
     /// hundredth of a texel so nearest sampling never reads the neighbour tile.
     #[must_use]
-    pub fn tile_uv(material: u8) -> [f32; 4] {
-        let size = (TILE * MATERIALS as u32) as f32;
+    pub fn tile_uv(material: u8, variant: u8) -> [f32; 4] {
+        let width = (TILE * MATERIALS as u32) as f32;
+        let height = (TILE * VARIANTS) as f32;
         let inset = 0.01;
         let u0 = f32::from(material) * TILE as f32;
+        let v0 = f32::from(variant) * TILE as f32;
         [
-            (u0 + inset) / size,
-            inset / TILE as f32,
-            (u0 + TILE as f32 - inset) / size,
-            1.0 - inset / TILE as f32,
+            (u0 + inset) / width,
+            (v0 + inset) / height,
+            (u0 + TILE as f32 - inset) / width,
+            (v0 + TILE as f32 - inset) / height,
         ]
     }
 }
@@ -347,7 +366,7 @@ mod tests {
     fn atlas_has_expected_size() {
         let a = atlas(1);
         assert_eq!(a.size, TILE * MATERIALS as u32);
-        let len = (a.size * TILE * 4) as usize;
+        let len = (a.size * TILE * VARIANTS * 4) as usize;
         assert_eq!(a.albedo.len(), len);
         assert_eq!(a.emissive.len(), len);
         assert_eq!(a.metal_rough.len(), len);
@@ -411,9 +430,48 @@ mod tests {
     }
 
     #[test]
+    fn variants_stack_in_rows() {
+        let a = atlas(2);
+        assert_eq!(a.albedo.len(), (a.size * TILE * VARIANTS * 4) as usize);
+        for v in 0..VARIANTS as u8 - 1 {
+            let (top, below) = (Atlas::tile_uv(3, v), Atlas::tile_uv(3, v + 1));
+            assert!(top[3] <= below[1], "variant rows overlap");
+            assert!((top[0] - below[0]).abs() < 1e-6, "same column");
+        }
+    }
+
+    #[test]
+    fn windows_vary_between_variants() {
+        let a = atlas(9);
+        let row = |v: u32| {
+            (0..TILE)
+                .flat_map(|y| (0..TILE).map(move |x| (x, y)))
+                .map(|(x, y)| {
+                    let i = (((v * TILE + y) * a.size + u32::from(Voxel::GLASS.0) * TILE + x) * 4)
+                        as usize;
+                    a.emissive[i]
+                })
+                .collect::<Vec<u8>>()
+        };
+        let distinct: std::collections::HashSet<_> = (0..VARIANTS).map(row).collect();
+        assert!(
+            distinct.len() >= 3,
+            "only {} window patterns",
+            distinct.len()
+        );
+    }
+
+    #[test]
+    fn variant_hash_spreads() {
+        let seen: std::collections::HashSet<u8> =
+            (0..64).map(|i| variant_of([i, 3, -i * 7])).collect();
+        assert_eq!(seen.len(), VARIANTS as usize);
+    }
+
+    #[test]
     fn tile_uvs_are_disjoint() {
         for m in 0..(MATERIALS as u8 - 1) {
-            let (a, b) = (Atlas::tile_uv(m), Atlas::tile_uv(m + 1));
+            let (a, b) = (Atlas::tile_uv(m, 0), Atlas::tile_uv(m + 1, 0));
             assert!(a[2] <= b[0]);
             assert!(a[0] < a[2] && a[1] < a[3]);
         }

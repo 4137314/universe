@@ -5,6 +5,8 @@
 //! [`NetCommand`]s and polls [`NetEvent`]s once per frame. Offline play simply
 //! never spawns a handle.
 
+pub mod protocol;
+
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::sync::mpsc;
@@ -65,7 +67,12 @@ impl Default for NetConfig {
 /// Requests from the game to the network.
 #[derive(Debug, Clone)]
 pub enum NetCommand {
-    Publish { topic: String, data: Vec<u8> },
+    /// Join a topic (e.g. [`protocol::world_topic`]) to receive its messages.
+    Subscribe(String),
+    Publish {
+        topic: String,
+        data: Vec<u8>,
+    },
     Dial(Multiaddr),
     Shutdown,
 }
@@ -249,6 +256,12 @@ async fn run(
                         tracing::warn!("cannot dial {addr}: {e}");
                     }
                 }
+                Some(NetCommand::Subscribe(topic)) => {
+                    let topic = gossipsub::IdentTopic::new(topic);
+                    if let Err(e) = swarm.behaviour_mut().gossipsub.subscribe(&topic) {
+                        tracing::warn!("gossipsub subscribe failed: {e}");
+                    }
+                }
                 Some(NetCommand::Publish { topic, data }) => {
                     let topic = gossipsub::IdentTopic::new(topic);
                     if let Err(e) = swarm.behaviour_mut().gossipsub.publish(topic, data) {
@@ -373,5 +386,36 @@ mod tests {
         .unwrap();
         let b_id = b.local_peer_id();
         assert!(wait_for(&a, |e| *e == NetEvent::PeerConnected(b_id)).is_some());
+    }
+
+    #[test]
+    fn peers_in_the_same_world_exchange_messages() {
+        let topic = protocol::world_topic(7);
+        let a = NetHandle::spawn(local_only()).unwrap();
+        let Some(NetEvent::Listening(addr)) = wait_for(&a, |e| matches!(e, NetEvent::Listening(_)))
+        else {
+            panic!("node a never listened");
+        };
+        let b = NetHandle::spawn(NetConfig {
+            bootstrap: vec![addr],
+            ..local_only()
+        })
+        .unwrap();
+        a.send(NetCommand::Subscribe(topic.clone()));
+        b.send(NetCommand::Subscribe(topic.clone()));
+        let hello = protocol::GameMessage::Chat("hello".into()).encode();
+        // Gossipsub needs a heartbeat to graft the mesh: publish until heard.
+        let deadline = std::time::Instant::now() + Duration::from_secs(15);
+        let mut heard = false;
+        while !heard && std::time::Instant::now() < deadline {
+            b.send(NetCommand::Publish {
+                topic: topic.clone(),
+                data: hello.clone(),
+            });
+            heard = std::iter::from_fn(|| a.recv_timeout(Duration::from_millis(300)))
+                .take(10)
+                .any(|e| matches!(&e, NetEvent::Message { topic: t, data, .. } if *t == topic && *data == hello));
+        }
+        assert!(heard, "a never received b's message");
     }
 }

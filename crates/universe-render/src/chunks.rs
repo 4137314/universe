@@ -13,7 +13,7 @@ use universe_procgen::city::WorldParams;
 use universe_procgen::edits::Edits;
 use universe_procgen::mesh::{MeshData, mesh_chunk};
 use universe_procgen::palette::Palette;
-use universe_procgen::texture::{Atlas, TILE};
+use universe_procgen::texture::{Atlas, TILE, VARIANTS};
 use universe_procgen::voxel::{CHUNK, Chunk, Voxel};
 
 use crate::pixel::WorldCamera;
@@ -107,7 +107,7 @@ fn atlas_image(data: Vec<u8>, width: u32, format: TextureFormat) -> Image {
     Image::new(
         Extent3d {
             width,
-            height: TILE,
+            height: TILE * VARIANTS,
             depth_or_array_layers: 1,
         },
         TextureDimension::D2,

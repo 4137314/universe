@@ -26,6 +26,19 @@ const EPS: f64 = 1e-4;
 /// Advances a body by `dt` seconds under `gravity`, sliding along solid cells.
 /// Axes are resolved separately (Y first), so the body slides along walls.
 pub fn step(body: &mut Body, dt: f32, gravity: f32, solid: impl Fn(i32, i32, i32) -> bool) {
+    step_climbing(body, dt, gravity, 0.0, solid);
+}
+
+/// Like [`step`], but a grounded body walking into a ledge at most
+/// `step_height` tall climbs onto it instead of stopping.
+pub fn step_climbing(
+    body: &mut Body,
+    dt: f32,
+    gravity: f32,
+    step_height: f32,
+    solid: impl Fn(i32, i32, i32) -> bool,
+) {
+    let mut can_climb = body.grounded && step_height > 0.0;
     body.grounded = false;
     body.vel[1] -= gravity * dt;
     let delta = body.vel.map(|v| v * dt);
@@ -36,14 +49,30 @@ pub fn step(body: &mut Body, dt: f32, gravity: f32, solid: impl Fn(i32, i32, i32
             if body.vel[axis] == 0.0 {
                 continue;
             }
+            let before = *body;
             body.pos[axis] += f64::from(delta[axis] / substeps as f32);
-            resolve(body, axis, &solid);
+            let blocked = resolve(body, axis, &solid);
+            if blocked && axis != 1 && can_climb {
+                // Retry the move from `step_height` higher; keep it if the
+                // raised box is free, and let gravity settle it on the ledge.
+                let mut raised = before;
+                raised.pos[1] += f64::from(step_height);
+                if !overlaps(&raised, &solid) {
+                    raised.pos[axis] += f64::from(delta[axis] / substeps as f32);
+                    if !overlaps(&raised, &solid) {
+                        raised.vel[1] = raised.vel[1].min(0.0);
+                        *body = raised;
+                        can_climb = false;
+                    }
+                }
+            }
         }
     }
 }
 
-/// Pushes the body out of any solid cell it overlaps along `axis`.
-fn resolve(body: &mut Body, axis: usize, solid: &impl Fn(i32, i32, i32) -> bool) {
+/// Pushes the body out of any solid cell it overlaps along `axis`; returns
+/// whether it hit one.
+fn resolve(body: &mut Body, axis: usize, solid: &impl Fn(i32, i32, i32) -> bool) -> bool {
     let lo = |a: usize| (body.pos[a] - f64::from(body.half[a]) + EPS).floor() as i32;
     let hi = |a: usize| (body.pos[a] + f64::from(body.half[a]) - EPS).floor() as i32;
     let moving_up = body.vel[axis] > 0.0;
@@ -74,6 +103,7 @@ fn resolve(body: &mut Body, axis: usize, solid: &impl Fn(i32, i32, i32) -> bool)
         }
         body.vel[axis] = 0.0;
     }
+    hit.is_some()
 }
 
 /// Whether the body currently overlaps any solid cell.
@@ -256,6 +286,48 @@ mod tests {
         let far = 20_000.5;
         let hit = raycast([far, 3.5, far], [0.0, -1.0, 0.0], 10.0, floor).unwrap();
         assert_eq!(hit.cell, [20_000, 0, 20_000]);
+    }
+
+    fn walk_into(ledge: i32, frames: usize) -> Body {
+        // Floor everywhere, plus a ledge `ledge` voxels tall from x = 3 on.
+        let world = move |x: i32, y: i32, _z: i32| y < 1 || (x >= 3 && y < 1 + ledge);
+        let mut b = body([0.5, 1.0 + f64::from(HALF[1]), 0.5], [0.0; 3]);
+        b.grounded = true;
+        for _ in 0..frames {
+            b.vel[0] = 4.5;
+            step_climbing(&mut b, 1.0 / 60.0, 24.0, 1.05, world);
+        }
+        b
+    }
+
+    #[test]
+    fn walking_climbs_one_voxel_steps() {
+        let b = walk_into(1, 120);
+        let feet = b.pos[1] - f64::from(HALF[1]);
+        assert!((feet - 2.0).abs() < 1e-3, "feet at {feet}");
+        assert!(b.pos[0] > 4.0, "kept walking: x {}", b.pos[0]);
+        assert!(b.grounded);
+    }
+
+    #[test]
+    fn walls_two_voxels_tall_still_block() {
+        let b = walk_into(2, 120);
+        let feet = b.pos[1] - f64::from(HALF[1]);
+        assert!((feet - 1.0).abs() < 1e-3, "climbed a wall: feet {feet}");
+        assert!((b.pos[0] + f64::from(HALF[0]) - 3.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn airborne_bodies_do_not_step() {
+        let world = |x: i32, y: i32, _z: i32| y < 1 || (x >= 3 && y < 2);
+        let mut b = body([2.65, 1.5 + f64::from(HALF[1]), 0.5], [4.5, 0.0, 0.0]);
+        b.grounded = false;
+        step_climbing(&mut b, 1.0 / 60.0, 24.0, 1.05, world);
+        assert!(
+            (b.pos[0] + f64::from(HALF[0]) - 3.0).abs() < 1e-3,
+            "x {}",
+            b.pos[0]
+        );
     }
 
     #[test]

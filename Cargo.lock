@@ -6608,6 +6608,7 @@ dependencies = [
  "bevy",
  "clap",
  "serde",
+ "thiserror 2.0.21",
  "toml",
  "universe-core",
  "universe-net",
@@ -6648,6 +6649,7 @@ name = "universe-procgen"
 version = "0.1.0"
 dependencies = [
  "serde",
+ "thiserror 2.0.21",
  "universe-core",
 ]
 

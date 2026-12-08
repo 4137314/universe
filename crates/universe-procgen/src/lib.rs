@@ -13,5 +13,6 @@ pub mod mesh;
 pub mod noise;
 pub mod palette;
 pub mod physics;
+pub mod sound;
 pub mod texture;
 pub mod voxel;

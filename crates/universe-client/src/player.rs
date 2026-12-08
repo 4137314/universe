@@ -4,10 +4,11 @@
 use bevy::input::mouse::AccumulatedMouseMotion;
 use bevy::prelude::*;
 use bevy::window::{CursorGrabMode, CursorOptions};
-use universe_procgen::physics::{Body, overlaps, spawn_point, step};
+use universe_procgen::physics::{Body, overlaps, spawn_point, step_climbing};
 use universe_procgen::voxel::Voxel;
 use universe_render::{WorldCamera, WorldGen};
 
+use crate::movement::{JumpTimers, accelerate};
 use crate::settings::Settings;
 use crate::settings_ui::ConsoleOpen;
 use crate::vitals::Vitals;
@@ -18,6 +19,10 @@ const EYE: f32 = 0.7;
 const WALK: f32 = 4.5;
 const SPRINT: f32 = 8.0;
 const JUMP: f32 = 8.0;
+/// Highest ledge walked up without jumping.
+const STEP: f32 = 1.05;
+/// How fast the camera catches up with the body after a step (per second).
+const EYE_FOLLOW: f32 = 18.0;
 /// Debug noclip speed (sprint multiplies it by 4).
 const FLY: f32 = 12.0;
 /// Radians per pixel of mouse motion.
@@ -36,6 +41,10 @@ pub struct Player {
     pub pitch: f32,
     /// Debug flight through walls (`F2`).
     pub noclip: bool,
+    /// Coyote time and jump buffering.
+    pub jump: JumpTimers,
+    /// Smoothed eye height, so stepping up a block glides instead of snapping.
+    pub eye_y: f32,
 }
 
 /// Movement keys held this frame.
@@ -92,6 +101,8 @@ fn spawn(mut commands: Commands, camera: Single<Entity, With<WorldCamera>>, worl
         yaw: 0.0,
         pitch: 0.0,
         noclip: false,
+        jump: JumpTimers::new(),
+        eye_y: f32::NAN,
     };
     commands
         .entity(*camera)
@@ -146,6 +157,8 @@ fn walk(
     mut query: Single<(&mut Player, &mut Transform)>,
 ) {
     let (player, transform) = &mut *query;
+    // One deref, so the body and the jump timers can be borrowed separately.
+    let player: &mut Player = player;
     let held = |k| console.is_none() && keys.pressed(k);
     let input = MoveInput {
         forward: held(KeyCode::KeyW),
@@ -170,13 +183,25 @@ fn walk(
     } else {
         let sprinting = sprint && vitals.can_sprint();
         let speed = if sprinting { SPRINT } else { WALK };
-        body.vel[0] = wish.x * speed;
-        body.vel[2] = wish.z * speed;
-        if body.grounded && held(KeyCode::Space) {
+        let [vx, vz] = accelerate(
+            [body.vel[0], body.vel[2]],
+            [wish.x, wish.z],
+            speed,
+            body.grounded,
+            dt,
+        );
+        body.vel[0] = vx;
+        body.vel[2] = vz;
+        if player.jump.tick(
+            dt,
+            body.grounded,
+            keys.just_pressed(KeyCode::Space) && console.is_none(),
+        ) {
             body.vel[1] = JUMP;
+            body.grounded = false;
         }
         let (was_grounded, falling) = (body.grounded, -body.vel[1]);
-        step(body, dt, world.world.planet.gravity, |x, y, z| {
+        step_climbing(body, dt, world.world.planet.gravity, STEP, |x, y, z| {
             world.voxel(x, y, z).is_solid()
         });
         if body.grounded && !was_grounded {
@@ -193,7 +218,14 @@ fn walk(
             body.vel = [0.0; 3];
         }
     }
-    transform.translation = eye(body);
+    let target = eye(body);
+    let snap = noclip || !player.eye_y.is_finite() || (player.eye_y - target.y).abs() > 3.0;
+    player.eye_y = if snap {
+        target.y
+    } else {
+        player.eye_y + (target.y - player.eye_y) * (1.0 - (-EYE_FOLLOW * dt).exp())
+    };
+    transform.translation = Vec3::new(target.x, player.eye_y, target.z);
     transform.rotation = Quat::from_euler(EulerRot::YXZ, player.yaw, player.pitch, 0.0);
 }
 

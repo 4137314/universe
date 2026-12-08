@@ -9,6 +9,7 @@ mod hud;
 mod interact;
 mod inventory;
 mod models;
+mod movement;
 mod network;
 mod player;
 mod settings;

@@ -10,7 +10,7 @@ pub const CHUNK: usize = 32;
 pub const MATERIALS: usize = 18;
 
 /// A voxel's material id; `0` is empty space.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct Voxel(pub u8);
 
 impl Voxel {
