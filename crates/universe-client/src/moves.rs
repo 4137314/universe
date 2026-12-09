@@ -32,6 +32,10 @@ pub struct Moves {
     pub driving: bool,
     /// A flip took this frame's jump press.
     pub took_jump: bool,
+    /// A move is in its non-cancel window: the jump key waits (it is buffered).
+    pub busy: bool,
+    /// A jump buffered during a move replays this frame.
+    pub replay_jump: bool,
     /// Speed of a landing not yet paid for in fall damage, voxels/s.
     pub landed: Option<f32>,
     /// A melee blow landing this frame, for combat.
@@ -144,6 +148,8 @@ pub fn perform(
     moves.hit = fx.hit;
     moves.started = fx.started;
     moves.took_jump = fx.started.is_some() && input.jump;
+    moves.busy = moves.state.busy(MoveTable::embedded());
+    moves.replay_jump = fx.plain_jump && !input.jump;
     moves.driving = moves.current().is_some_and(drives);
     // Learning by doing, and fall damage from last frame's landing.
     let mut events: Vec<&str> = fx.started.map(MoveId::id).into_iter().collect();
@@ -178,10 +184,17 @@ fn apply(player: &mut Player, fx: &Effects) {
     player.body.vel[0] = w[0];
     player.body.vel[2] = w[2];
     if w[1] > 0.0 {
-        player.body.vel[1] = w[1];
+        player.body.vel[1] = launch(player.body.vel[1], w[1], player.body.grounded);
         player.body.grounded = false;
     }
     player.slide = None;
+}
+
+/// Vertical speed after a move's launch of `up`: from the ground it is the
+/// launch; in the air it adds to the fall, so a flip cannot cancel fall damage.
+#[must_use]
+pub fn launch(vy: f32, up: f32, grounded: bool) -> f32 {
+    if grounded { up } else { vy + up }
 }
 
 /// The first-person camera's [pitch, roll] (radians) `elapsed` seconds into
@@ -207,6 +220,12 @@ impl Plugin for MovesPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn air_flip_adds_to_the_fall() {
+        assert!((launch(-2.0, 6.0, true) - 6.0).abs() < 1e-6);
+        assert!((launch(-30.0, 6.0, false) + 24.0).abs() < 1e-6);
+    }
     use crate::settings::AcrobaticCamera;
 
     #[test]

@@ -268,7 +268,8 @@ fn walk(
         player.sprinting = sprinting;
         let speed = if sprinting { SPRINT } else { WALK };
         // A roll or a flip carries the body; steering waits for it to end.
-        if !moves.driving {
+        // A dying body is not steered.
+        if !moves.driving && !vitals.dead() {
             let [vx, vz] = accelerate(
                 [body.vel[0], body.vel[2]],
                 [wish.x, wish.z],
@@ -290,7 +291,11 @@ fn walk(
         if player.jump.tick(
             dt,
             body.grounded,
-            keys.just_pressed(map.key(Action::Jump)) && console.is_none() && !moves.took_jump,
+            moves.replay_jump
+                || (keys.just_pressed(map.key(Action::Jump))
+                    && console.is_none()
+                    && !moves.took_jump
+                    && !moves.busy),
         ) {
             body.vel[1] = JUMP;
             body.grounded = false;
@@ -306,7 +311,8 @@ fn walk(
         let in_lava = touches(body, &world, Voxel::LAVA);
         let sprinting = sprinting || player.climbing;
         vitals.tick(dt, sprinting, in_lava);
-        if vitals.dead() {
+        // The death move plays out first; then the body respawns.
+        if vitals.dead() && moves.current().is_none() {
             info!("you died; respawning");
             *vitals = Vitals::default();
             let w = &world.world;

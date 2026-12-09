@@ -404,6 +404,10 @@ pub struct MoveState {
     held: f32,
     charge: f32,
     hit_done: bool,
+    /// The one flip allowed per airtime is spent.
+    air_flipped: bool,
+    /// The death move has played; it does not start again while still dead.
+    died: bool,
 }
 
 /// What an input asks for.
@@ -419,8 +423,27 @@ impl MoveState {
     pub fn step(&mut self, t: &MoveTable, input: &Input, ctx: &Ctx, dt: f32) -> Effects {
         let mut fx = Effects::default();
         if ctx.dead {
-            *self = MoveState::default();
+            // Death wins at once and plays out; it ends so the client respawns.
+            let (m, e) = match self.current {
+                Some((m, e)) if matches!(m, MoveId::Die | MoveId::DieBack) => (m, e + dt),
+                _ if self.died => return fx,
+                _ => (MoveId::Die, 0.0),
+            };
+            *self = MoveState {
+                died: true,
+                ..MoveState::default()
+            };
+            if e == 0.0 {
+                fx.started = Some(m);
+                self.current = Some((m, e));
+            } else if e < t.get(m).duration {
+                self.current = Some((m, e));
+            }
             return fx;
+        }
+        self.died = false;
+        if ctx.grounded {
+            self.air_flipped = false;
         }
         self.armed_roll = (self.armed_roll - dt).max(0.0);
         if let Some((_, age)) = &mut self.buffered {
@@ -469,6 +492,10 @@ impl MoveState {
 
     /// Takes a hit: the reaction replaces any move.
     pub fn react(&mut self, t: &MoveTable, damage: f32, from_behind: bool, dead: bool) -> MoveId {
+        // A body already falling dead keeps falling: blows do not restart it.
+        if let Some((m @ (MoveId::Die | MoveId::DieBack), _)) = self.current {
+            return m;
+        }
         let m = match (dead, from_behind) {
             (true, false) => MoveId::Die,
             (true, true) => MoveId::DieBack,
@@ -562,6 +589,7 @@ impl MoveState {
                 return match (near, (ctx.knows)("landing_roll")) {
                     (true, true) => Want::ArmRoll,
                     (true, false) => Want::Nothing,
+                    _ if self.air_flipped => Want::Nothing,
                     _ if input.dir[0] < 0.0 => Want::Move(MoveId::FlipLeft),
                     _ => Want::Move(MoveId::FlipRight),
                 };
@@ -609,6 +637,12 @@ impl MoveState {
         Want::Nothing
     }
 
+    /// A move is running and not yet cancellable: plain jumps wait for it.
+    #[must_use]
+    pub fn busy(&self, t: &MoveTable) -> bool {
+        self.current.is_some_and(|(m, e)| e < t.get(m).cancel)
+    }
+
     fn may_start(&self, t: &MoveTable, want: &Want) -> bool {
         let Some((m, e)) = self.current else {
             return true;
@@ -652,6 +686,7 @@ impl MoveState {
         }
         let spec = t.get(m);
         self.force(t, m);
+        self.air_flipped |= !ctx.grounded;
         fx.started = Some(m);
         fx.stamina += spec.stamina;
         if spec.distance > 0.0 || spec.height > 0.0 {
@@ -1005,10 +1040,97 @@ mod tests {
         let mut dead = ground(100.0, &all);
         dead.dead = true;
         let e = s.step(t, &press(|i| i.dodge = true), &dead, 0.01);
-        assert_eq!(e.started, None);
+        assert_eq!(e.started, Some(MoveId::Die));
         assert!(!e.invulnerable);
+        let mut s = MoveState::default();
+        s.step(t, &press(|i| i.dodge = true), &ground(100.0, &all), 0.01);
         assert_eq!(s.react(t, 5.0, true, true), MoveId::DieBack);
         assert_eq!(s.current.map(|c| c.0), Some(MoveId::DieBack));
+    }
+
+    #[test]
+    fn jump_waits_for_the_cancel_window() {
+        let t = MoveTable::embedded();
+        let cancel = t.get(MoveId::Roll).cancel;
+        let ctx = ground(100.0, &all);
+        let mut s = MoveState::default();
+        s.step(t, &press(|i| i.dodge = true), &ctx, 0.01);
+        run(&mut s, &ctx, cancel - 0.1);
+        assert!(s.busy(t));
+        let e = s.step(t, &press(|i| i.jump = true), &ctx, 0.01);
+        assert!(!e.plain_jump, "no jump inside the cancel window");
+        let later = run(&mut s, &ctx, 0.12);
+        assert!(
+            later.iter().any(|e| e.plain_jump),
+            "the buffered jump replays"
+        );
+        // Back + jump buffered during a roll becomes the backflip.
+        let mut s = MoveState::default();
+        s.step(t, &press(|i| i.dodge = true), &ctx, 0.01);
+        run(&mut s, &ctx, cancel - 0.1);
+        let back = press(|i| {
+            i.jump = true;
+            i.dir = [0.0, -1.0];
+        });
+        s.step(t, &back, &ctx, 0.01);
+        let later = run(&mut s, &ctx, 0.12);
+        assert!(later.iter().any(|e| e.started == Some(MoveId::FlipBack)));
+    }
+
+    #[test]
+    fn one_air_flip_per_airtime() {
+        let t = MoveTable::embedded();
+        let mut air = ground(100.0, &all);
+        air.grounded = false;
+        let dodge = press(|i| i.dodge = true);
+        let mut s = MoveState::default();
+        assert_eq!(
+            s.step(t, &dodge, &air, 0.01).started,
+            Some(MoveId::FlipRight)
+        );
+        run(&mut s, &air, t.get(MoveId::FlipRight).duration + 0.05);
+        assert_eq!(
+            s.step(t, &dodge, &air, 0.01).started,
+            None,
+            "no second air flip"
+        );
+        s.step(t, &Input::default(), &ground(100.0, &all), 0.01);
+        assert_eq!(
+            s.step(t, &dodge, &air, 0.01).started,
+            Some(MoveId::FlipRight)
+        );
+    }
+
+    #[test]
+    fn death_plays_out_before_respawn() {
+        let t = MoveTable::embedded();
+        let mut dead = ground(100.0, &all);
+        dead.dead = true;
+        let mut s = MoveState::default();
+        s.react(t, 5.0, true, true);
+        let d = t.get(MoveId::DieBack).duration;
+        let mut seen = Vec::new();
+        for _ in 0..((d + 0.1) / 0.01) as usize {
+            s.step(t, &press(|i| i.dodge = true), &dead, 0.01);
+            seen.push(s.current.map(|c| c.0));
+        }
+        assert!(
+            seen[..(d / 0.01) as usize - 2]
+                .iter()
+                .all(|m| *m == Some(MoveId::DieBack))
+        );
+        assert_eq!(
+            seen.last().copied().flatten(),
+            None,
+            "ends so the client can respawn"
+        );
+        // Blows on a body already dying do not restart its fall.
+        let mut s = MoveState::default();
+        s.react(t, 5.0, false, true);
+        run(&mut s, &dead, 0.6);
+        assert_eq!(s.react(t, 5.0, true, true), MoveId::Die);
+        let (_, e) = s.current.unwrap();
+        assert!(e > 0.5, "the death keeps its time: {e}");
     }
 
     #[test]
