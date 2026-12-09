@@ -56,6 +56,20 @@ impl EditBudget {
     }
 }
 
+/// With every slot taken, which tracked peer (by index into `tracked`
+/// distances from us) a newcomer `distance` away should replace: the
+/// farthest, if the newcomer is nearer. Peers that fill the slots from far
+/// away cannot keep nearby players out.
+#[must_use]
+pub fn evict(tracked: &[f32], distance: f32) -> Option<usize> {
+    let (far, d) = tracked
+        .iter()
+        .copied()
+        .enumerate()
+        .max_by(|a, b| a.1.total_cmp(&b.1))?;
+    (distance < d).then_some(far)
+}
+
 /// The pose last sent: position, yaw and pitch.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Sent {
@@ -136,6 +150,13 @@ mod tests {
     }
 
     #[test]
+    fn a_full_table_gives_way_to_nearer_players() {
+        assert_eq!(evict(&[5.0, 300.0, 40.0], 10.0), Some(1));
+        assert_eq!(evict(&[5.0, 300.0, 40.0], 400.0), None);
+        assert_eq!(evict(&[], 1.0), None);
+    }
+
+    #[test]
     fn remote_players_glide_but_snap_on_teleports() {
         let a = glide([0.0; 3], [1.0, 0.0, 0.0], 1.0 / 60.0);
         assert!(a[0] > 0.0 && a[0] < 1.0, "{a:?}");
@@ -165,7 +186,7 @@ mod systems {
     use universe_procgen::voxel::Voxel;
     use universe_render::{DirtyChunks, InWorld, WorldGen};
 
-    use super::{EditBudget, MAX_PEERS, STALE, Sent, glide, should_send};
+    use super::{EditBudget, MAX_PEERS, STALE, Sent, evict, glide, should_send};
     use crate::dialogue::News;
     use crate::models::{Gait, spawn_model};
     use crate::network::{Inbox, Network, Outbox};
@@ -247,7 +268,13 @@ mod systems {
         mut dirty: ResMut<DirtyChunks>,
         mut news: ResMut<News>,
         mut assets: (ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>),
+        player: Single<&Player>,
     ) {
+        let me = Vec3::new(
+            player.body.pos[0] as f32,
+            player.body.pos[1] as f32,
+            player.body.pos[2] as f32,
+        );
         for (peer, message) in &inbox.0 {
             match message {
                 GameMessage::Pose { pos, yaw, skin, .. } => {
@@ -260,7 +287,23 @@ mod systems {
                         continue;
                     }
                     if remotes.0.len() >= MAX_PEERS {
-                        continue;
+                        let tracked: Vec<(String, Entity, f32)> = remotes
+                            .0
+                            .iter()
+                            .filter_map(|(p, &e)| {
+                                avatars
+                                    .get(e)
+                                    .ok()
+                                    .map(|r| (p.clone(), e, r.target.distance(me)))
+                            })
+                            .collect();
+                        let distances: Vec<f32> = tracked.iter().map(|t| t.2).collect();
+                        let Some(i) = evict(&distances, target.distance(me)) else {
+                            continue;
+                        };
+                        let (gone, entity, _) = &tracked[i];
+                        commands.entity(*entity).despawn();
+                        remotes.0.remove(gone);
                     }
                     let root = commands
                         .spawn((

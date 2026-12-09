@@ -30,7 +30,7 @@ struct Cli {
 
 #[derive(Subcommand, Debug)]
 enum What {
-    /// An alien species, with idle, walk, hit and die clips.
+    /// An alien species, with idle, walk, hit, die and attack clips.
     Creature { seed: u64 },
     /// The player's suit for a skin seed, with its clips.
     Player { skin: u32 },

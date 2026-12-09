@@ -6,7 +6,7 @@ Then File > Import > Universe (.glb from seed).
 
 Everything comes from `universe-export` (cargo build --release -p
 universe-export), the same Rust code the game runs: creatures with their
-idle, walk, hit and die clips, the player's suit, terrain chunks as cubes or
+idle, walk, hit, die and attack clips, the player's suit, terrain chunks as cubes or
 smooth ground. A seed always gives the same bytes, so what you see here is
 exactly what every peer sees in game.
 """
