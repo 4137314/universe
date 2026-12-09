@@ -57,19 +57,23 @@ pub struct CombatPlugin;
 
 impl Plugin for CombatPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Tracers>().add_systems(
-            Update,
-            (
-                shoot
-                    .run_if(not(resource_exists::<ConsoleOpen>))
-                    .run_if(not(resource_exists::<CraftingOpen>))
-                    .run_if(not(resource_exists::<Dialogue>)),
-                strike,
-                draw_tracers,
-                clear_corpses,
-            )
-                .in_set(InWorld),
-        );
+        app.init_resource::<Tracers>()
+            .init_resource::<HitMarker>()
+            .add_systems(Startup, spawn_marker)
+            .add_systems(
+                Update,
+                (
+                    shoot
+                        .run_if(not(resource_exists::<ConsoleOpen>))
+                        .run_if(not(resource_exists::<CraftingOpen>))
+                        .run_if(not(resource_exists::<Dialogue>)),
+                    strike,
+                    draw_tracers,
+                    fade_marker,
+                    clear_corpses,
+                )
+                    .in_set(InWorld),
+            );
     }
 }
 
@@ -81,6 +85,7 @@ struct Outcome<'w> {
     tracers: ResMut<'w, Tracers>,
     sfx: ResMut<'w, Sfx>,
     recoil: ResMut<'w, Recoil>,
+    marker: ResMut<'w, HitMarker>,
 }
 
 #[allow(clippy::too_many_arguments, reason = "Bevy system parameters")]
@@ -106,6 +111,7 @@ fn shoot(
         tracers,
         sfx,
         recoil: kick,
+        marker,
     } = &mut out;
     *cooldown = (*cooldown - time.delta_secs()).max(0.0);
     let Some(Some(Item::Weapon(arm))) = inventory.hotbar.get(inventory.selected).copied() else {
@@ -179,6 +185,8 @@ fn shoot(
         return;
     };
     alien.health -= damage(energy);
+    marker.time = MARKER_TIME;
+    marker.kill = alien.health <= 0.0;
     if alien.health > 0.0 {
         gait.action = Action::Hit(0.0);
         return;
@@ -190,6 +198,59 @@ fn shoot(
     if let Some(politics) = politics.as_mut() {
         killed(&mut politics.0, faction, jobs, news);
     }
+}
+
+/// How long a hit marker shows, seconds.
+const MARKER_TIME: f32 = 0.25;
+
+/// A confirmed hit: an X over the crosshair, red on a kill.
+#[derive(Resource, Debug, Default)]
+pub struct HitMarker {
+    time: f32,
+    kill: bool,
+}
+
+#[derive(Component)]
+struct Marker;
+
+fn spawn_marker(mut commands: Commands) {
+    commands.spawn((
+        Marker,
+        Text::new("X"),
+        TextFont {
+            font_size: bevy::text::FontSize::Px(22.0),
+            ..default()
+        },
+        TextColor(Color::NONE),
+        Node {
+            position_type: PositionType::Absolute,
+            left: Val::Percent(50.0),
+            top: Val::Percent(50.0),
+            margin: UiRect::new(Val::Px(-7.0), Val::Auto, Val::Px(-14.0), Val::Auto),
+            ..default()
+        },
+    ));
+}
+
+/// Fades the hit marker out.
+fn fade_marker(
+    time: Res<Time>,
+    mut marker: ResMut<HitMarker>,
+    mut text: Single<&mut TextColor, With<Marker>>,
+) {
+    if marker.time <= 0.0 {
+        if text.0 != Color::NONE {
+            text.0 = Color::NONE;
+        }
+        return;
+    }
+    marker.time -= time.delta_secs();
+    let a = (marker.time / MARKER_TIME).clamp(0.0, 1.0);
+    text.0 = if marker.kill {
+        Color::srgba(1.0, 0.25, 0.2, a)
+    } else {
+        Color::srgba(1.0, 1.0, 1.0, a)
+    };
 }
 
 /// Upward view kick of a shot, radians: from the slug's momentum (what the
