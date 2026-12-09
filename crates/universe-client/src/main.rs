@@ -125,6 +125,9 @@ fn main() -> AppExit {
         )));
     }
 
+    if let Some(at) = cli.at {
+        app.insert_resource(player::SpawnAt(at));
+    }
     app.insert_resource(controls::Automation {
         screenshot_after: cli.screenshot_after,
         exit_after: cli.exit_after,

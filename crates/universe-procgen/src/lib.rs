@@ -18,6 +18,7 @@ pub mod noise;
 pub mod palette;
 pub mod parkour;
 pub mod physics;
+pub mod smooth;
 pub mod society;
 pub mod sound;
 pub mod texture;

@@ -26,8 +26,8 @@ impl Quality {
         match self {
             Quality::Low => 180,
             Quality::Medium => 270,
-            Quality::High => 360,
-            Quality::Ultra => 540,
+            // Native resolution: the pixel-art filter is off.
+            Quality::High | Quality::Ultra => u32::MAX,
         }
     }
 
@@ -40,6 +40,13 @@ impl Quality {
             Quality::High => 7,
             Quality::Ultra => 10,
         }
+    }
+
+    /// Smooth surface-nets terrain and native resolution instead of
+    /// pixel-art cubes.
+    #[must_use]
+    pub fn smooth_terrain(self) -> bool {
+        matches!(self, Quality::High | Quality::Ultra)
     }
 
     #[must_use]
@@ -106,6 +113,15 @@ mod tests {
         assert!(!Quality::Low.bloom() && !Quality::Low.ssao() && !Quality::Low.shadows());
         assert!(Quality::Medium.bloom() && !Quality::Medium.ssao());
         assert!(Quality::Ultra.ssao() && Quality::Ultra.bloom());
+    }
+
+    #[test]
+    fn high_presets_go_modern_low_ones_stay_retro() {
+        assert!(!Quality::Low.smooth_terrain() && !Quality::Medium.smooth_terrain());
+        assert!(Quality::High.smooth_terrain() && Quality::Ultra.smooth_terrain());
+        // Modern presets render at the window's own resolution.
+        assert_eq!(upscale_for(2160, Quality::High.canvas_height()), 1);
+        assert_eq!(upscale_for(720, Quality::Low.canvas_height()), 4);
     }
 
     #[test]

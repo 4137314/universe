@@ -83,6 +83,34 @@ impl Atlas {
         atlas
     }
 
+    /// Mean linear RGBA of each material over all its variants, for meshes
+    /// that colour by vertex instead of sampling the atlas.
+    #[must_use]
+    pub fn mean_colors(&self) -> [[f32; 4]; MATERIALS] {
+        let linear = |c: u8| {
+            let c = f32::from(c) / 255.0;
+            if c <= 0.04045 {
+                c / 12.92
+            } else {
+                ((c + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        std::array::from_fn(|m| {
+            let mut sum = [0.0f32; 3];
+            let mut n = 0.0f32;
+            for row in 0..TILE * VARIANTS {
+                for x in 0..TILE {
+                    let i = ((row * self.size + m as u32 * TILE + x) * 4) as usize;
+                    for (k, total) in sum.iter_mut().enumerate() {
+                        *total += linear(self.albedo[i + k]);
+                    }
+                    n += 1.0;
+                }
+            }
+            [sum[0] / n, sum[1] / n, sum[2] / n, 1.0]
+        })
+    }
+
     /// Texture coordinates of a material variant's tile: `[u0, v0, u1, v1]`, inset by a
     /// hundredth of a texel so nearest sampling never reads the neighbour tile.
     #[must_use]
@@ -545,5 +573,20 @@ mod tests {
             assert!(a[2] <= b[0]);
             assert!(a[0] < a[2] && a[1] < a[3]);
         }
+    }
+
+    #[test]
+    fn mean_colours_are_linear_and_tell_materials_apart() {
+        let atlas = Atlas::generate(Seed(9), &Palette::generate(Seed(9), MATERIALS));
+        let c = atlas.mean_colors();
+        for m in &c {
+            assert!(m.iter().all(|k| (0.0..=1.0).contains(k)));
+            assert!((m[3] - 1.0).abs() < 1e-6);
+        }
+        let sand = c[crate::voxel::Voxel::SAND.0 as usize];
+        let snow = c[crate::voxel::Voxel::SNOW.0 as usize];
+        assert!(sand.iter().zip(&snow).any(|(a, b)| (a - b).abs() > 1e-3));
+        // Snow is bright: linear luminance well above mid-grey in sRGB terms.
+        assert!(snow[0] + snow[1] + snow[2] > 1.0, "{snow:?}");
     }
 }

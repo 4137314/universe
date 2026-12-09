@@ -49,6 +49,9 @@ pub struct Cli {
     /// Play this saved world (created if missing), skipping the menu.
     #[arg(long, value_name = "NAME")]
     pub world: Option<String>,
+    /// Start at this column instead of the spawn street (screenshots, benchmarks).
+    #[arg(long, value_name = "X,Z", value_parser = parse_at, allow_hyphen_values = true)]
+    pub at: Option<[i32; 2]>,
     /// Start with the settings console open (UI smoke tests).
     #[arg(long, hide = true)]
     pub open_settings: bool,
@@ -75,6 +78,19 @@ pub fn parse_window(s: &str) -> Result<[u32; 2], String> {
         _ => Err(format!("invalid dimension {v:?} in {s:?}")),
     };
     Ok([dim(w)?, dim(h)?])
+}
+
+/// Parses `X,Z` world coordinates.
+pub fn parse_at(s: &str) -> Result<[i32; 2], String> {
+    let (x, z) = s
+        .split_once(',')
+        .ok_or_else(|| format!("expected X,Z, got {s:?}"))?;
+    let coord = |v: &str| {
+        v.trim()
+            .parse::<i32>()
+            .map_err(|_| format!("invalid coordinate {v:?} in {s:?}"))
+    };
+    Ok([coord(x)?, coord(z)?])
 }
 
 #[derive(bevy::prelude::Resource, Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -207,6 +223,10 @@ mod tests {
         assert!(parse_window("0x720").is_err());
         assert!(parse_window("wide").is_err());
         assert!(parse_window("1280x").is_err());
+        assert_eq!(parse_at("120,-40"), Ok([120, -40]));
+        assert_eq!(parse_at(" -5 , 7 "), Ok([-5, 7]));
+        assert!(parse_at("5").is_err());
+        assert!(parse_at("a,b").is_err());
     }
 
     #[test]

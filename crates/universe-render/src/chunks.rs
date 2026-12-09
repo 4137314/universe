@@ -11,10 +11,11 @@ use bevy::tasks::{AsyncComputeTaskPool, Task, futures::check_ready};
 use universe_core::Seed;
 use universe_procgen::city::WorldParams;
 use universe_procgen::edits::Edits;
-use universe_procgen::mesh::{MeshData, mesh_chunk};
+use universe_procgen::mesh::{MeshData, mesh_chunk_where};
 use universe_procgen::palette::Palette;
+use universe_procgen::smooth::{is_natural, smooth_chunk};
 use universe_procgen::texture::{Atlas, TILE, VARIANTS};
-use universe_procgen::voxel::{CHUNK, Chunk, Voxel};
+use universe_procgen::voxel::{CHUNK, Chunk, MATERIALS, Voxel};
 
 use crate::lifecycle::{InWorld, WorldLoad};
 use crate::pixel::WorldCamera;
@@ -70,8 +71,25 @@ impl WorldGen {
 #[derive(Resource, Debug, Default)]
 pub struct DirtyChunks(pub Vec<IVec3>);
 
+/// Meshes of one chunk: crisp cubes, and smooth ground on modern presets.
+struct ChunkMeshes {
+    cubes: MeshData,
+    smooth: Option<MeshData>,
+}
+
 #[derive(Component)]
-struct ChunkJob(Task<MeshData>);
+struct ChunkJob(Task<ChunkMeshes>);
+
+/// The smooth-ground child of a chunk.
+#[derive(Component)]
+struct SmoothPart;
+
+/// Vertex-coloured material for smooth ground, and each material's colour.
+#[derive(Resource)]
+struct SmoothMaterial {
+    handle: Handle<StandardMaterial>,
+    colors: Arc<[[f32; 4]; MATERIALS]>,
+}
 
 #[derive(Resource, Default)]
 struct LoadedChunks(HashMap<IVec3, Entity>);
@@ -105,7 +123,13 @@ impl Plugin for ChunkStreamingPlugin {
             .add_systems(WorldLoad, setup_material)
             .add_systems(
                 Update,
-                (remesh_dirty, request_chunks, finish_chunks, unload_chunks)
+                (
+                    restyle,
+                    remesh_dirty,
+                    request_chunks,
+                    finish_chunks,
+                    unload_chunks,
+                )
                     .chain()
                     .in_set(InWorld),
             );
@@ -137,6 +161,16 @@ fn setup_material(
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
     let atlas = Atlas::generate(world.world.seed, &world.palette);
+    commands.insert_resource(SmoothMaterial {
+        handle: materials.add(StandardMaterial {
+            base_color: Color::WHITE,
+            perceptual_roughness: 0.85,
+            metallic: 0.0,
+            reflectance: 0.35,
+            ..default()
+        }),
+        colors: Arc::new(atlas.mean_colors()),
+    });
     let albedo = images.add(atlas_image(
         atlas.albedo,
         atlas.size,
@@ -176,6 +210,7 @@ fn camera_chunk(transform: &Transform) -> IVec3 {
 fn request_chunks(
     mut commands: Commands,
     gen_params: Res<WorldGen>,
+    smooth: Res<SmoothMaterial>,
     quality: Res<Quality>,
     mut loaded: ResMut<LoadedChunks>,
     camera: Single<&Transform, With<WorldCamera>>,
@@ -193,7 +228,7 @@ fn request_chunks(
     for coord in wanted.into_iter().take(quality.chunk_jobs_per_frame()) {
         let entity = commands
             .spawn((
-                spawn_job(&gen_params, coord),
+                spawn_job(&gen_params, coord, smooth_colors(*quality, &smooth)),
                 Transform::from_translation((coord * CHUNK as i32).as_vec3()),
                 Visibility::default(),
             ))
@@ -202,18 +237,51 @@ fn request_chunks(
     }
 }
 
-fn spawn_job(world: &WorldGen, coord: IVec3) -> ChunkJob {
+/// The colours to mesh smooth ground with, if the preset wants it.
+fn smooth_colors(quality: Quality, smooth: &SmoothMaterial) -> Option<Arc<[[f32; 4]; MATERIALS]>> {
+    quality.smooth_terrain().then(|| Arc::clone(&smooth.colors))
+}
+
+fn spawn_job(
+    world: &WorldGen,
+    coord: IVec3,
+    smooth: Option<Arc<[[f32; 4]; MATERIALS]>>,
+) -> ChunkJob {
     let (params, edits) = (world.world, Arc::clone(&world.edits));
     ChunkJob(AsyncComputeTaskPool::get().spawn(async move {
         let mut chunk = Chunk::generate(&params, coord.to_array());
         edits.apply(&mut chunk);
         let base = coord * CHUNK as i32;
-        mesh_chunk(&chunk, |x, y, z| {
-            edits
-                .voxel_at(&params, [base.x + x, base.y + y, base.z + z])
-                .is_solid()
-        })
+        let at =
+            |x: i32, y: i32, z: i32| edits.voxel_at(&params, [base.x + x, base.y + y, base.z + z]);
+        match smooth {
+            Some(colors) => ChunkMeshes {
+                cubes: mesh_chunk_where(
+                    &chunk,
+                    |x, y, z| at(x, y, z).is_solid(),
+                    |v| !is_natural(v),
+                ),
+                smooth: Some(smooth_chunk(&chunk, at, &colors)),
+            },
+            None => ChunkMeshes {
+                cubes: mesh_chunk_where(&chunk, |x, y, z| at(x, y, z).is_solid(), |_| true),
+                smooth: None,
+            },
+        }
     }))
+}
+
+/// Remeshes everything when the preset switches between cubes and smooth ground.
+fn restyle(
+    quality: Res<Quality>,
+    loaded: Res<LoadedChunks>,
+    mut dirty: ResMut<DirtyChunks>,
+    mut last: Local<Option<bool>>,
+) {
+    let smooth = quality.smooth_terrain();
+    if last.replace(smooth).is_some_and(|was| was != smooth) {
+        dirty.0.extend(loaded.0.keys().copied());
+    }
 }
 
 /// Re-meshes edited chunks in place; the old mesh stays until the new one is
@@ -221,12 +289,18 @@ fn spawn_job(world: &WorldGen, coord: IVec3) -> ChunkJob {
 fn remesh_dirty(
     mut commands: Commands,
     world: Res<WorldGen>,
+    quality: Res<Quality>,
+    smooth: Res<SmoothMaterial>,
     mut dirty: ResMut<DirtyChunks>,
     loaded: Res<LoadedChunks>,
 ) {
     for coord in dirty.0.drain(..) {
         if let Some(&entity) = loaded.0.get(&coord) {
-            commands.entity(entity).insert(spawn_job(&world, coord));
+            commands.entity(entity).insert(spawn_job(
+                &world,
+                coord,
+                smooth_colors(*quality, &smooth),
+            ));
         }
     }
 }
@@ -248,13 +322,27 @@ fn finish_chunks(
     mut jobs: Query<(Entity, &mut ChunkJob)>,
     mut meshes: ResMut<Assets<Mesh>>,
     material: Res<ChunkMaterial>,
+    smooth_material: Res<SmoothMaterial>,
 ) {
     for (entity, mut job) in &mut jobs {
-        let Some(data) = check_ready(&mut job.0) else {
+        let Some(ChunkMeshes {
+            cubes: data,
+            smooth,
+        }) = check_ready(&mut job.0)
+        else {
             continue;
         };
         let mut e = commands.entity(entity);
         e.remove::<ChunkJob>();
+        e.despawn_related::<Children>();
+        if let Some(ground) = smooth.filter(|m| !m.is_empty()) {
+            e.with_child((
+                SmoothPart,
+                Mesh3d(meshes.add(to_bevy_mesh(ground))),
+                MeshMaterial3d(smooth_material.handle.clone()),
+                Transform::default(),
+            ));
+        }
         debug!("chunk ready: {} triangles", data.indices.len() / 3);
         if data.is_empty() {
             e.remove::<(Mesh3d, MeshMaterial3d<StandardMaterial>)>();

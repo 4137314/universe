@@ -109,9 +109,21 @@ impl Plugin for PlayerPlugin {
     }
 }
 
-fn spawn(mut commands: Commands, camera: Single<Entity, With<WorldCamera>>, world: Res<WorldGen>) {
+/// Start column given on the command line (`--at X,Z`).
+#[derive(Resource, Debug, Clone, Copy)]
+pub struct SpawnAt(pub [i32; 2]);
+
+fn spawn(
+    mut commands: Commands,
+    camera: Single<Entity, With<WorldCamera>>,
+    world: Res<WorldGen>,
+    at: Option<Res<SpawnAt>>,
+) {
     let w = &world.world;
-    let (x, z) = w.street_near(0, 0, SPAWN_SEARCH).unwrap_or((0, 0));
+    let (x, z) = match at {
+        Some(at) => (at.0[0], at.0[1]),
+        None => w.street_near(0, 0, SPAWN_SEARCH).unwrap_or((0, 0)),
+    };
     let player = Player {
         body: Body {
             pos: spawn_point(w, x, z, HALF[1]),

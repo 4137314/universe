@@ -1,7 +1,7 @@
 //! Face-culling voxel mesher producing renderer-agnostic buffers.
 
 use crate::texture::{Atlas, variant_of};
-use crate::voxel::{CHUNK, Chunk};
+use crate::voxel::{CHUNK, Chunk, Voxel};
 
 /// Plain mesh buffers ready to upload to any GPU API.
 #[derive(Debug, Default, Clone, PartialEq)]
@@ -88,6 +88,16 @@ fn face_uv(normal: [i32; 3], c: [f32; 3]) -> [f32; 2] {
 /// `0..CHUNK`) is solid, so faces hidden by neighbouring chunks are skipped.
 #[must_use]
 pub fn mesh_chunk(chunk: &Chunk, outside: impl Fn(i32, i32, i32) -> bool) -> MeshData {
+    mesh_chunk_where(chunk, outside, |_| true)
+}
+
+/// Like [`mesh_chunk`], but only for the voxels `include` accepts; the rest
+/// still hide the faces they touch (another mesher draws them).
+pub fn mesh_chunk_where(
+    chunk: &Chunk,
+    outside: impl Fn(i32, i32, i32) -> bool,
+    include: impl Fn(Voxel) -> bool,
+) -> MeshData {
     let range = 0..CHUNK as i32;
     let solid = |x: i32, y: i32, z: i32| {
         if range.contains(&x) && range.contains(&y) && range.contains(&z) {
@@ -102,7 +112,7 @@ pub fn mesh_chunk(chunk: &Chunk, outside: impl Fn(i32, i32, i32) -> bool) -> Mes
         for z in 0..n {
             for x in 0..n {
                 let v = chunk.get(x, y, z);
-                if !v.is_solid() {
+                if !v.is_solid() || !include(v) {
                     continue;
                 }
                 let world = [
@@ -152,7 +162,6 @@ pub fn mesh_chunk(chunk: &Chunk, outside: impl Fn(i32, i32, i32) -> bool) -> Mes
 )]
 mod tests {
     use super::*;
-    use crate::voxel::Voxel;
 
     #[test]
     fn single_voxel_has_six_faces() {
@@ -161,6 +170,17 @@ mod tests {
         let m = mesh_chunk(&c, |_, _, _| false);
         assert_eq!(m.positions.len(), 24);
         assert_eq!(m.indices.len(), 36);
+    }
+
+    #[test]
+    fn filtered_meshes_skip_excluded_blocks_but_cull_against_them() {
+        let mut c = Chunk::empty([0, 0, 0]);
+        c.set(4, 4, 4, Voxel::ROCK);
+        c.set(4, 5, 4, Voxel::PANEL);
+        let m = mesh_chunk_where(&c, |_, _, _| false, |v| v != Voxel::ROCK);
+        // The panel's five open faces; its bottom touches the rock.
+        assert_eq!(m.indices.len(), 5 * 6);
+        assert!(m.positions.iter().all(|p| p[1] >= 5.0));
     }
 
     #[test]
