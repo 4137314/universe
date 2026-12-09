@@ -18,6 +18,7 @@ mod models;
 mod movement;
 mod needs;
 mod network;
+mod peers;
 mod player;
 mod save;
 mod session;
@@ -99,6 +100,7 @@ fn main() -> AppExit {
         audio::AudioPlugin,
         needs::NeedsPlugin,
         ships::ShipsPlugin,
+        peers::PeersPlugin,
         menu::screen::MenuPlugin,
         network::NetworkPlugin::new(&settings),
         settings_ui::SettingsUiPlugin {

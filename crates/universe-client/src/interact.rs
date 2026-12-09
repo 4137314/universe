@@ -10,6 +10,7 @@ use std::fmt::Write as _;
 use bevy::input::mouse::AccumulatedMouseScroll;
 use bevy::prelude::*;
 use bevy::window::{CursorGrabMode, CursorOptions};
+use universe_net::protocol::GameMessage;
 use universe_procgen::matter::{Tool, dig_time, material};
 use universe_procgen::physics::{Hit, overlaps, raycast};
 use universe_procgen::sound::Effect;
@@ -113,6 +114,7 @@ fn mine_and_place(
     mut inventory: ResMut<Inventory>,
     mut digging: ResMut<Digging>,
     mut sfx: ResMut<Sfx>,
+    mut outbox: ResMut<crate::network::Outbox>,
     mut was_locked: Local<bool>,
 ) {
     digging.status_left = (digging.status_left - time.delta_secs()).max(0.0);
@@ -171,6 +173,10 @@ fn mine_and_place(
             };
             digging.say(line);
             world.set(hit.cell, Voxel::AIR, &mut dirty);
+            outbox.0.push(GameMessage::Edit {
+                cell: hit.cell,
+                voxel: Voxel::AIR.0,
+            });
         }
     } else if mouse.just_pressed(MouseButton::Right) {
         let cell: [i32; 3] = std::array::from_fn(|a| hit.cell[a] + hit.normal[a]);
@@ -180,6 +186,10 @@ fn mine_and_place(
         }
         if let Some(voxel) = inventory.take_selected() {
             world.set(cell, voxel, &mut dirty);
+            outbox.0.push(GameMessage::Edit {
+                cell,
+                voxel: voxel.0,
+            });
             sfx.play(Effect::Place);
         }
     }

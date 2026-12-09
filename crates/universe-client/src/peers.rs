@@ -1,0 +1,253 @@
+//! Other players: poses, edits and chat over the world's p2p topic.
+//!
+//! Only the minimum travels: where each player stands and looks, which
+//! voxel changed, and chat lines. Remote avatars are animated locally from
+//! their motion with the same deterministic `anim::pose` as everything else,
+//! so walking looks identical on every screen without sending any bones.
+
+/// Seconds between pose updates (10 Hz).
+pub const SEND_EVERY: f32 = 0.1;
+/// A still player re-sends their pose this often, so peers know they're there.
+pub const KEEPALIVE: f32 = 1.0;
+/// A peer silent for this long is gone.
+pub const STALE: f32 = 5.0;
+/// Further than this from where we drew them, a peer snaps instead of gliding.
+pub const SNAP: f32 = 8.0;
+
+/// The pose last sent: position, yaw and pitch.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Sent {
+    pub pos: [f64; 3],
+    pub yaw: f32,
+    pub pitch: f32,
+}
+
+/// Whether to send `now`, `since` seconds after `last` went out.
+#[must_use]
+pub fn should_send(last: Option<Sent>, now: Sent, since: f32) -> bool {
+    let Some(last) = last else {
+        return true;
+    };
+    let moved = (0..3).any(|a| (now.pos[a] - last.pos[a]).abs() > 0.01)
+        || (now.yaw - last.yaw).abs() > 0.01
+        || (now.pitch - last.pitch).abs() > 0.01;
+    since >= KEEPALIVE || (moved && since >= SEND_EVERY)
+}
+
+/// Where to draw a remote player this frame: glides toward the latest pose,
+/// snapping on teleports.
+#[must_use]
+pub fn glide(drawn: [f32; 3], target: [f32; 3], dt: f32) -> [f32; 3] {
+    let far = (0..3).map(|a| (target[a] - drawn[a]).powi(2)).sum::<f32>() > SNAP * SNAP;
+    if far {
+        return target;
+    }
+    // Catches up within about one update interval and a half.
+    std::array::from_fn(|a| crate::movement::approach(drawn[a], target[a], 12.0, dt))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const HERE: Sent = Sent {
+        pos: [1.0, 2.0, 3.0],
+        yaw: 0.5,
+        pitch: 0.0,
+    };
+
+    #[test]
+    fn poses_go_out_at_ten_hertz_and_only_when_they_change() {
+        assert!(should_send(None, HERE, 0.0), "the first pose always goes");
+        assert!(!should_send(Some(HERE), HERE, 0.5), "still: wait");
+        assert!(should_send(Some(HERE), HERE, KEEPALIVE), "keepalive");
+        let moved = Sent {
+            pos: [1.2, 2.0, 3.0],
+            ..HERE
+        };
+        assert!(!should_send(Some(HERE), moved, 0.05), "too soon");
+        assert!(should_send(Some(HERE), moved, SEND_EVERY));
+        let turned = Sent { yaw: 0.6, ..HERE };
+        assert!(should_send(Some(HERE), turned, SEND_EVERY));
+    }
+
+    #[test]
+    fn remote_players_glide_but_snap_on_teleports() {
+        let a = glide([0.0; 3], [1.0, 0.0, 0.0], 1.0 / 60.0);
+        assert!(a[0] > 0.0 && a[0] < 1.0, "{a:?}");
+        let mut p = [0.0f32; 3];
+        for _ in 0..30 {
+            p = glide(p, [1.0, 0.0, 0.0], 1.0 / 60.0);
+        }
+        assert!(
+            (p[0] - 1.0).abs() < 0.01,
+            "caught up in half a second: {p:?}"
+        );
+        #[allow(clippy::float_cmp, reason = "a snap copies the target exactly")]
+        let snapped = glide([0.0; 3], [100.0, 0.0, 0.0], 0.016) == [100.0, 0.0, 0.0];
+        assert!(snapped);
+    }
+}
+
+pub use systems::PeersPlugin;
+
+mod systems {
+    use std::collections::HashMap;
+
+    use bevy::prelude::*;
+    use universe_core::Seed;
+    use universe_net::protocol::{GameMessage, MATERIALS};
+    use universe_procgen::creature::player_skin;
+    use universe_procgen::voxel::Voxel;
+    use universe_render::{DirtyChunks, InWorld, WorldGen};
+
+    use super::{STALE, Sent, glide, should_send};
+    use crate::dialogue::News;
+    use crate::models::{Gait, spawn_model};
+    use crate::network::{Inbox, Network, Outbox};
+    use crate::player::{Player, PlayerMove};
+    use crate::settings::Settings;
+
+    /// Another player's avatar.
+    #[derive(Component)]
+    struct Remote {
+        target: Vec3,
+        yaw: f32,
+        silent: f32,
+    }
+
+    /// Remote avatars by peer id.
+    #[derive(Resource, Default)]
+    struct Remotes(HashMap<String, Entity>);
+
+    #[derive(Debug, Default)]
+    pub struct PeersPlugin;
+
+    impl Plugin for PeersPlugin {
+        fn build(&self, app: &mut App) {
+            app.init_resource::<Remotes>().add_systems(
+                Update,
+                (
+                    send_pose.after(PlayerMove),
+                    receive.run_if(resource_exists::<Network>),
+                    move_remotes,
+                )
+                    .chain()
+                    .in_set(InWorld),
+            );
+        }
+    }
+
+    fn send_pose(
+        time: Res<Time>,
+        net: Option<Res<Network>>,
+        settings: Res<Settings>,
+        player: Single<&Player>,
+        mut outbox: ResMut<Outbox>,
+        mut last: Local<(Option<Sent>, f32)>,
+    ) {
+        let Some(net) = net else {
+            return;
+        };
+        let (sent, since) = &mut *last;
+        *since += time.delta_secs();
+        let b = &player.body;
+        let now = Sent {
+            pos: [b.pos[0], b.pos[1] - f64::from(b.half[1]), b.pos[2]],
+            yaw: player.yaw,
+            pitch: player.pitch,
+        };
+        if !should_send(*sent, now, *since) {
+            return;
+        }
+        *sent = Some(now);
+        *since = 0.0;
+        let id = net.handle.local_peer_id().to_string();
+        outbox.0.push(GameMessage::Pose {
+            pos: now.pos,
+            yaw: now.yaw,
+            pitch: now.pitch,
+            skin: settings.skin,
+            name: id[id.len().saturating_sub(6)..].to_owned(),
+        });
+    }
+
+    #[allow(clippy::too_many_arguments, reason = "Bevy system parameters")]
+    fn receive(
+        mut commands: Commands,
+        inbox: Res<Inbox>,
+        mut remotes: ResMut<Remotes>,
+        mut avatars: Query<&mut Remote>,
+        mut world: ResMut<WorldGen>,
+        mut dirty: ResMut<DirtyChunks>,
+        mut news: ResMut<News>,
+        mut assets: (ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>),
+    ) {
+        for (peer, message) in &inbox.0 {
+            match message {
+                GameMessage::Pose { pos, yaw, skin, .. } => {
+                    let target = Vec3::new(pos[0] as f32, pos[1] as f32, pos[2] as f32);
+                    if let Some(mut r) = remotes.0.get(peer).and_then(|&e| avatars.get_mut(e).ok())
+                    {
+                        r.target = target;
+                        r.yaw = *yaw;
+                        r.silent = 0.0;
+                        continue;
+                    }
+                    let root = commands
+                        .spawn((
+                            Remote {
+                                target,
+                                yaw: *yaw,
+                                silent: 0.0,
+                            },
+                            Transform::from_translation(target),
+                            Visibility::default(),
+                        ))
+                        .id();
+                    let model = player_skin(Seed(u64::from(*skin)));
+                    spawn_model(&mut commands, root, &model, &mut assets.0, &mut assets.1);
+                    info!("avatar of {peer} at {target}");
+                    remotes.0.insert(peer.clone(), root);
+                    news.post(&["a traveller arrived".to_owned()]);
+                }
+                GameMessage::Edit { cell, voxel } if *voxel < MATERIALS => {
+                    debug!("{peer} set {cell:?} to {voxel}");
+                    world.set(*cell, Voxel(*voxel), &mut dirty);
+                }
+                GameMessage::Edit { .. } => {}
+                GameMessage::Chat(line) => {
+                    let who = &peer[peer.len().saturating_sub(6)..];
+                    news.post(&[format!("{who}: {line}")]);
+                }
+            }
+        }
+    }
+
+    /// Glides remote avatars to their latest pose, walks them, and drops the
+    /// silent ones.
+    fn move_remotes(
+        mut commands: Commands,
+        time: Res<Time>,
+        mut remotes: ResMut<Remotes>,
+        mut avatars: Query<(Entity, &mut Remote, &mut Transform, &mut Gait)>,
+    ) {
+        let dt = time.delta_secs();
+        for (entity, mut r, mut transform, mut gait) in &mut avatars {
+            r.silent += dt;
+            if r.silent > STALE {
+                commands.entity(entity).despawn();
+                remotes.0.retain(|_, e| *e != entity);
+                continue;
+            }
+            let before = transform.translation;
+            transform.translation =
+                Vec3::from_array(glide(before.to_array(), r.target.to_array(), dt));
+            transform.rotation = Quat::from_rotation_y(r.yaw);
+            let moved = before.xz().distance(transform.translation.xz());
+            gait.phase += moved / universe_procgen::anim::STRIDE_LENGTH;
+            let walking = if moved > 0.001 { 1.0 } else { 0.0 };
+            gait.stride += (walking - gait.stride) * (8.0 * dt).min(1.0);
+        }
+    }
+}

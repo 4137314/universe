@@ -1,7 +1,7 @@
 //! Bridges the p2p network thread into the ECS.
 
 use bevy::prelude::*;
-use universe_net::protocol::world_topic;
+use universe_net::protocol::{GameMessage, world_topic};
 use universe_net::{NetCommand, NetConfig, NetEvent, NetHandle};
 
 use crate::session::Session;
@@ -32,8 +32,15 @@ pub struct Network {
     pub peers: usize,
 }
 
+/// Game messages to publish on the world topic (dropped when offline).
+#[derive(Resource, Debug, Default)]
+pub struct Outbox(pub Vec<GameMessage>);
+
+/// Valid game messages received this frame, with the sender's peer id.
+#[derive(Resource, Debug, Default)]
+pub struct Inbox(pub Vec<(String, GameMessage)>);
+
 impl Network {
-    #[allow(dead_code)] // used by gameplay systems as they land
     pub fn publish(&self, topic: &str, data: Vec<u8>) {
         self.handle.send(NetCommand::Publish {
             topic: topic.to_owned(),
@@ -49,13 +56,16 @@ struct Config(NetConfig);
 impl Plugin for NetworkPlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(Config(self.config.clone()))
+            .init_resource::<Outbox>()
+            .init_resource::<Inbox>()
             .add_systems(
                 Update,
                 (
                     connect.run_if(resource_added::<Session>),
                     poll_network.run_if(resource_exists::<Network>),
                 ),
-            );
+            )
+            .add_systems(Last, flush);
     }
 }
 
@@ -74,7 +84,20 @@ fn connect(mut commands: Commands, session: Res<Session>, config: Res<Config>) {
     }
 }
 
-fn poll_network(mut net: ResMut<Network>) {
+/// Publishes queued messages; offline, they are dropped.
+fn flush(net: Option<Res<Network>>, session: Option<Res<Session>>, mut outbox: ResMut<Outbox>) {
+    let messages = std::mem::take(&mut outbox.0);
+    let (Some(net), Some(session)) = (net, session) else {
+        return;
+    };
+    let topic = world_topic(session.seed);
+    for m in messages {
+        net.publish(&topic, m.encode());
+    }
+}
+
+fn poll_network(mut net: ResMut<Network>, mut inbox: ResMut<Inbox>) {
+    inbox.0.clear();
     for event in net.handle.poll() {
         match event {
             NetEvent::Listening(addr) => info!("listening on {addr}"),
@@ -86,9 +109,10 @@ fn poll_network(mut net: ResMut<Network>) {
                 net.peers = net.peers.saturating_sub(1);
                 info!("peer left: {peer}");
             }
-            NetEvent::Message { topic, from, data } => {
-                debug!("{} bytes on {topic} from {from}", data.len());
-            }
+            NetEvent::Message { topic, from, data } => match GameMessage::decode(&data) {
+                Ok(m) => inbox.0.push((from.to_string(), m)),
+                Err(e) => debug!("dropped {} bytes on {topic} from {from}: {e}", data.len()),
+            },
         }
     }
 }
