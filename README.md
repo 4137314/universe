@@ -37,8 +37,11 @@ technology.
   glass, semiconductors, plasma...) by digging and crafting: `Tab`, then `n`.
   Cities are ruins: hold `E` on a book to study it, dig a device next to a
   workbench to take it apart, and key discoveries bring back memories of the
-  accident (`Tab`, `n`, `n`). Worlds saved before this keep everything,
-  intact cities included.
+  accident. The HUD is equipment: the cracked helmet shows vitals and
+  thoughts only; a crafted Mk1 helmet adds compass and status, Mk2 a
+  spectrometer naming what you look at, and a wrist computer keeps knowledge
+  notes, the memories log (`Tab`, `n`, `n`) and reads data drives and
+  terminals. Worlds saved before this keep everything, intact cities included.
 - **Survive and build.** Mine with real tools (no one-hit breaking), smelt
   and fabricate at workbenches, furnaces and CNC fabricators; eat and drink
   (2500 kcal and 2.5 L a day, more in deserts); avoid lava and long falls.

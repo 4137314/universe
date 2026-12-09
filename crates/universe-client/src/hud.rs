@@ -15,7 +15,7 @@ use universe_procgen::matter::Tool;
 
 use crate::interact::Digging;
 use crate::inventory::{Inventory, SLOTS};
-use crate::knowledge::Helmet;
+use crate::knowledge::Equipment;
 use crate::player::Player;
 use crate::session::SaveNotice;
 use crate::vitals::{MAX, Vitals, compass};
@@ -70,6 +70,7 @@ impl Plugin for HudPlugin {
                 dig_line,
                 status_line,
                 helmet,
+                scanner,
             )
                 .in_set(InWorld),
         );
@@ -105,6 +106,20 @@ fn spawn(mut commands: Commands, atlas: Res<AtlasImage>) {
         },
     ));
     commands.spawn((
+        ScannerLine,
+        Text::default(),
+        font(13.0),
+        TextColor(Color::srgb(0.55, 1.0, 0.75)),
+        TextLayout::justify(Justify::Center),
+        Node {
+            position_type: PositionType::Absolute,
+            top: Val::Percent(58.0),
+            width: Val::Percent(100.0),
+            justify_content: JustifyContent::Center,
+            ..default()
+        },
+    ));
+    commands.spawn((
         DigLine,
         Text::default(),
         font(14.0),
@@ -127,12 +142,12 @@ struct StatusLine;
 fn status_line(
     politics: Option<Res<crate::dialogue::Politics>>,
     news: Res<crate::dialogue::News>,
-    helmet: Res<Helmet>,
+    equipment: Res<Equipment>,
     mut line: Single<&mut Text, With<StatusLine>>,
 ) {
     let mut out = String::new();
     // A cracked helmet still speaks the survivor's thoughts, but shows no status.
-    if let (Some(p), Helmet::Intact) = (politics, *helmet) {
+    if let (Some(p), true) = (politics, equipment.modules().status) {
         out = format!("{:.2} cr   |   {}", p.0.credits, p.0.title());
         let bounty: f32 = p.0.bounty.iter().sum();
         if bounty > 0.0 {
@@ -271,15 +286,59 @@ fn spawn_vitals(commands: &mut Commands) {
         });
 }
 
+/// The Mk2 helmet's spectrometer reading, under the crosshair.
+#[derive(Component)]
+struct ScannerLine;
+
+/// What a voxel is made of: name, density and main elements by mass.
+fn scan(v: universe_procgen::voxel::Voxel) -> Option<String> {
+    let m = universe_procgen::matter::material(v)?;
+    let mut parts: Vec<_> = m.composition.to_vec();
+    parts.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let elements: Vec<String> = parts
+        .iter()
+        .map(|(r, f)| format!("{} {:.0}%", r.symbol(), f * 100.0))
+        .collect();
+    Some(format!(
+        "{} · {:.0} kg/m³ · {}",
+        m.name,
+        m.density,
+        elements.join(" ")
+    ))
+}
+
+/// Updates the scanner line when the target changes (Mk2 helmets only).
+fn scanner(
+    equipment: Res<Equipment>,
+    target: Res<crate::interact::Target>,
+    world: Res<WorldGen>,
+    mut last: Local<(bool, Option<[i32; 3]>)>,
+    mut line: Single<&mut Text, With<ScannerLine>>,
+) {
+    let on = equipment.modules().scanner;
+    let cell = target.0.map(|h| h.cell).filter(|_| on);
+    if *last == (true, cell) && !equipment.is_changed() {
+        return;
+    }
+    *last = (true, cell);
+    let text = cell
+        .and_then(|[x, y, z]| scan(world.voxel(x, y, z)))
+        .unwrap_or_default();
+    if line.0 != text {
+        line.0 = text;
+    }
+}
+
 /// The compass panel; needs an intact helmet.
 #[derive(Component)]
 struct Compass;
 
 /// Shows or hides what the helmet's hardware can drive.
-fn helmet(helmet: Res<Helmet>, mut compass: Query<&mut Visibility, With<Compass>>) {
-    let shown = match *helmet {
-        Helmet::Intact => Visibility::Inherited,
-        Helmet::Cracked => Visibility::Hidden,
+fn helmet(equipment: Res<Equipment>, mut compass: Query<&mut Visibility, With<Compass>>) {
+    let shown = if equipment.modules().compass {
+        Visibility::Inherited
+    } else {
+        Visibility::Hidden
     };
     for mut v in &mut compass {
         v.set_if_neq(shown);
@@ -505,4 +564,18 @@ fn damage_flash(
     state.last_health = v.health;
     state.alpha = (state.alpha - time.delta_secs() * 0.8).max(0.0);
     color.0 = HEALTH.with_alpha(state.alpha);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use universe_procgen::voxel::Voxel;
+
+    #[test]
+    fn the_scanner_reads_composition() {
+        let line = scan(Voxel::BASALT).expect("basalt is a material");
+        assert!(line.starts_with("basalt"), "{line}");
+        assert!(line.contains("kg/m³") && line.contains("Fe"), "{line}");
+        assert_eq!(scan(Voxel::AIR), None);
+    }
 }

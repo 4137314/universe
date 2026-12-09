@@ -73,7 +73,7 @@ mod screen {
     use bevy::input::keyboard::{Key, KeyboardInput};
     use bevy::prelude::*;
     use bevy::window::{CursorGrabMode, CursorOptions};
-    use universe_procgen::craft::{Recipe, recipes};
+    use universe_procgen::craft::{Item, Recipe, recipes};
     use universe_procgen::knowledge::{ActionKind, Graph, RowState, rows};
     use universe_procgen::matter::Resource as Element;
     use universe_render::{InWorld, WorldGen};
@@ -81,7 +81,7 @@ mod screen {
     use super::{clamp, reanchor, stations_near, visible};
     use crate::dialogue::News;
     use crate::inventory::Inventory;
-    use crate::knowledge::{Memory, learn};
+    use crate::knowledge::{Equipment, Memory, learn};
     use crate::player::Player;
     use crate::settings_ui::ConsoleOpen;
 
@@ -187,7 +187,7 @@ mod screen {
         world: Res<WorldGen>,
         player: Single<&Player>,
         mut inventory: ResMut<Inventory>,
-        (mut memory, mut news): (ResMut<Memory>, ResMut<News>),
+        (mut memory, mut news, mut equipment): (ResMut<Memory>, ResMut<News>, ResMut<Equipment>),
     ) {
         let Some(mut open) = open else {
             events.clear();
@@ -217,8 +217,8 @@ mod screen {
                 Key::Character(c) if c.as_str() == "n" => {
                     open.pane = match open.pane {
                         Pane::Crafting => Pane::Knowledge,
-                        Pane::Knowledge => Pane::Memories,
-                        Pane::Memories => Pane::Crafting,
+                        Pane::Knowledge if equipment.modules().memories => Pane::Memories,
+                        Pane::Knowledge | Pane::Memories => Pane::Crafting,
                     };
                 }
                 Key::Character(c) if c.as_str() == "l" => open.dump += 1,
@@ -235,7 +235,9 @@ mod screen {
                     }
                 }
                 Key::Enter if open.pane == Pane::Knowledge => {
-                    if let Some(n) = nodes
+                    if !equipment.modules().progress {
+                        open.message = "a wrist computer would keep notes on this".into();
+                    } else if let Some(n) = nodes
                         .get(clamp(open.node, len))
                         .and_then(|r| graph.get(&r.id))
                     {
@@ -251,6 +253,12 @@ mod screen {
                     let here = stations_here(&world, &player);
                     open.message = match inventory.cargo.craft(recipe, &here) {
                         Ok(()) => {
+                            if let Item::Gear(g) = recipe.output
+                                && equipment.equip(g)
+                                && inventory.cargo.take(recipe.output)
+                            {
+                                news.post(&[format!("Equipped the {}.", g.name())]);
+                            }
                             inventory.refresh_hotbar();
                             learn(
                                 &mut memory,
@@ -282,10 +290,11 @@ mod screen {
         world: Res<WorldGen>,
         player: Single<&Player>,
         politics: Option<Res<crate::dialogue::Politics>>,
-        (jobs, owned, memory): (
+        (jobs, owned, memory, equipment): (
             Res<crate::dialogue::Jobs>,
             Res<crate::ships::Possessions>,
             Res<Memory>,
+            Res<Equipment>,
         ),
         mut panel: Query<&mut Text, With<Panel>>,
     ) {
@@ -373,7 +382,7 @@ mod screen {
             return;
         }
         if open.pane == Pane::Knowledge {
-            knowledge(&mut out, &memory, open.node);
+            knowledge(&mut out, &memory, open.node, equipment.modules().progress);
             let _ = write!(
                 out,
                 "\n{}\nj/k move   enter read   n memories   tab close",
@@ -434,7 +443,7 @@ mod screen {
     }
 
     /// The knowledge map as text, grouped by domain.
-    fn knowledge(out: &mut String, memory: &Memory, cursor: usize) {
+    fn knowledge(out: &mut String, memory: &Memory, cursor: usize, progress: bool) {
         let all = rows(Graph::embedded(), &memory.0);
         let cursor = clamp(cursor, all.len());
         out.push_str("\nKNOWLEDGE\n");
@@ -447,7 +456,10 @@ mod screen {
             let mark = if i == cursor { ">" } else { " " };
             let _ = match r.state {
                 RowState::Known => writeln!(out, "{mark}   ■ {}", r.title),
-                RowState::Noted { xp, of } => writeln!(out, "{mark}   ▪ {}  {xp}/{of}", r.title),
+                RowState::Noted { xp, of } if progress => {
+                    writeln!(out, "{mark}   ▪ {}  {xp}/{of}", r.title)
+                }
+                RowState::Noted { .. } => writeln!(out, "{mark}   ▪ {}", r.title),
                 RowState::Frontier => writeln!(out, "{mark}   □ {}", r.title),
             };
         }

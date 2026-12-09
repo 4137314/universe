@@ -1,10 +1,10 @@
 //! The survivor's recovered knowledge and the state of their helmet.
 
 use bevy::prelude::*;
-use serde::{Deserialize, Serialize};
 use universe_core::Seed;
 use universe_procgen::artefact::{self, Kind};
-use universe_procgen::craft::Station;
+use universe_procgen::craft::{Gear, Station};
+use universe_procgen::hud::{Modules, can_read};
 use universe_procgen::knowledge::{ActionKind, Graph, Mind, rows};
 use universe_procgen::memory::{Memories, Story};
 use universe_render::WorldGen;
@@ -72,6 +72,9 @@ pub fn may_dismantle(stations: &[Station]) -> bool {
     stations.contains(&Station::Workbench)
 }
 
+/// Suit energy (EN, of 100) spent powering a terminal to read it.
+const TERMINAL_ENERGY: f32 = 5.0;
+
 /// Reading the artefact under the crosshair while the talk key is held.
 #[derive(Resource, Debug, Default)]
 pub struct Study {
@@ -90,7 +93,11 @@ pub fn study(
     world: Res<WorldGen>,
     mut state: ResMut<Study>,
     (mut memory, mut news): (ResMut<Memory>, ResMut<News>),
-    mut digging: ResMut<Digging>,
+    (mut digging, equipment, mut vitals): (
+        ResMut<Digging>,
+        Res<Equipment>,
+        ResMut<crate::vitals::Vitals>,
+    ),
 ) {
     let key = map.key(Action::Talk);
     let artefact = target
@@ -116,7 +123,7 @@ pub fn study(
             state.done = true;
             return;
         }
-        Kind::Drive | Kind::Terminal => {
+        Kind::Drive | Kind::Terminal if !can_read(kind, equipment.modules()) => {
             digging.say(format!(
                 "a {}: reading it needs a wrist computer",
                 kind.name()
@@ -124,7 +131,7 @@ pub fn study(
             state.done = true;
             return;
         }
-        Kind::Book => {}
+        Kind::Book | Kind::Drive | Kind::Terminal => {}
     }
     state.progress += time.delta_secs() / artefact::study_seconds(kind);
     if state.progress < 1.0 {
@@ -136,6 +143,10 @@ pub fn study(
         return;
     }
     state.done = true;
+    if kind == Kind::Terminal {
+        // Waking a dead terminal takes power from the suit.
+        vitals.energy = (vitals.energy - TERMINAL_ENERGY).max(0.0);
+    }
     let seed = world.world.seed;
     let id = artefact::teaches(Graph::embedded(), seed, cell);
     studied(&mut memory, &mut news, seed, id);
@@ -167,15 +178,36 @@ fn sentence_case(title: &str) -> String {
         .map_or_else(String::new, |c| c.to_lowercase().chain(chars).collect())
 }
 
-/// The helmet's HUD hardware.
-#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Helmet {
-    /// Worlds from before the crash: the full HUD.
-    #[default]
-    Intact,
-    /// After the crash: no compass, no status line.
-    Cracked,
+pub use universe_procgen::hud::Helmet;
+
+/// What the survivor wears; decides which HUD modules work.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Equipment {
+    pub helmet: Helmet,
+    pub wrist: bool,
+}
+
+impl Equipment {
+    #[must_use]
+    pub fn modules(self) -> Modules {
+        universe_procgen::hud::modules(self.helmet, self.wrist)
+    }
+
+    /// Puts on crafted gear if it improves on what is worn.
+    pub fn equip(&mut self, gear: Gear) -> bool {
+        match Helmet::of(gear) {
+            Some(h) if h.rank() > self.helmet.rank() => {
+                self.helmet = h;
+                true
+            }
+            Some(_) => false,
+            None if self.wrist => false,
+            None => {
+                self.wrist = true;
+                true
+            }
+        }
+    }
 }
 
 /// A brand-new world whose survivor has not woken yet; holds the world seed.
@@ -198,7 +230,7 @@ impl Plugin for KnowledgePlugin {
             app.insert_resource(Sandbox);
         }
         app.init_resource::<Memory>()
-            .init_resource::<Helmet>()
+            .init_resource::<Equipment>()
             .init_resource::<Study>()
             .add_systems(
                 Update,
@@ -215,7 +247,7 @@ fn sandbox(
     player: Option<Single<&crate::player::Player>>,
     mut inventory: ResMut<crate::inventory::Inventory>,
     mut memory: ResMut<Memory>,
-    mut helmet: ResMut<Helmet>,
+    mut equipment: ResMut<Equipment>,
     mut news: ResMut<News>,
 ) {
     if player.is_none() {
@@ -223,7 +255,7 @@ fn sandbox(
     }
     inventory.sandbox_kit();
     memory.0 = Mind::legacy();
-    *helmet = Helmet::Intact;
+    *equipment = Equipment::default();
     news.post(&["Sandbox: every weapon, tool and recipe. Fire with the left button.".into()]);
     commands.remove_resource::<Sandbox>();
 }
@@ -231,6 +263,33 @@ fn sandbox(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn equipping_never_downgrades() {
+        use universe_procgen::craft::Gear;
+        let mut e = Equipment {
+            helmet: Helmet::Cracked,
+            wrist: false,
+        };
+        assert!(e.equip(Gear::HelmetMk2));
+        assert!(!e.equip(Gear::HelmetMk1), "Mk1 is worse than Mk2");
+        assert_eq!(e.helmet, Helmet::Mk2);
+        let mut legacy = Equipment::default();
+        assert!(!legacy.equip(Gear::HelmetMk2), "an intact helmet is best");
+    }
+
+    #[test]
+    fn the_first_wrist_computer_is_worn() {
+        use universe_procgen::craft::Gear;
+        let mut e = Equipment {
+            helmet: Helmet::Cracked,
+            wrist: false,
+        };
+        assert!(!e.modules().memories);
+        assert!(e.equip(Gear::WristComputer));
+        assert!(!e.equip(Gear::WristComputer), "one is enough");
+        assert!(e.modules().memories && e.modules().drives);
+    }
 
     #[test]
     fn devices_need_a_workbench() {

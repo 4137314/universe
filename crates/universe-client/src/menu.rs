@@ -162,6 +162,7 @@ mod tests {
             knowledge: None,
             helmet: crate::knowledge::Helmet::Intact,
             generation: 1,
+            wrist: false,
         }
     }
 

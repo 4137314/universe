@@ -16,7 +16,7 @@ use crate::creatures::Lexicon;
 use crate::dialogue::Politics;
 use crate::inventory::Inventory;
 use crate::keymap::{Action, Keymap};
-use crate::knowledge::{CrashStart, Helmet, Memory};
+use crate::knowledge::{CrashStart, Equipment, Helmet, Memory};
 use crate::needs::Needs;
 use crate::player::Player;
 use crate::save::{self, PlayerState, WorldState};
@@ -86,7 +86,7 @@ pub fn begin(commands: &mut Commands, name: &str, seed: u64, dir: Option<PathBuf
             error!("cannot load world: {e}; playing it without saving");
             commands.insert_resource(WorldGen::new(Seed(seed)));
             commands.insert_resource(Memory::default());
-            commands.insert_resource(Helmet::Intact);
+            commands.insert_resource(Equipment::default());
             commands.insert_resource(Session {
                 name: name.to_owned(),
                 seed,
@@ -107,7 +107,10 @@ pub fn begin(commands: &mut Commands, name: &str, seed: u64, dir: Option<PathBuf
             ));
             // A fresh world: the survivor wakes from the crash remembering little.
             commands.insert_resource(Memory(Mind::starting(Graph::embedded(), Seed(seed))));
-            commands.insert_resource(Helmet::Cracked);
+            commands.insert_resource(Equipment {
+                helmet: Helmet::Cracked,
+                wrist: false,
+            });
             commands.insert_resource(CrashStart(seed));
             seed
         }
@@ -133,7 +136,7 @@ fn restore(
     mut lexicon: ResMut<Lexicon>,
     mut politics: Option<ResMut<Politics>>,
     mut possessions: ResMut<Possessions>,
-    (mut memory, mut helmet): (ResMut<Memory>, ResMut<Helmet>),
+    (mut memory, mut equipment): (ResMut<Memory>, ResMut<Equipment>),
 ) {
     let Some(mut player) = player else {
         return; // Spawned next frame.
@@ -149,7 +152,10 @@ fn restore(
     }
     *possessions = s.possessions.clone();
     memory.0 = s.knowledge.clone().unwrap_or_else(Mind::legacy);
-    *helmet = s.helmet;
+    *equipment = Equipment {
+        helmet: s.helmet,
+        wrist: s.wrist,
+    };
     vitals.health = s.player.health;
     vitals.energy = s.player.energy;
     needs.food = s.player.food;
@@ -181,7 +187,7 @@ pub struct Saver<'w, 's> {
     politics: Option<Res<'w, Politics>>,
     possessions: Res<'w, Possessions>,
     memory: Res<'w, Memory>,
-    helmet: Res<'w, Helmet>,
+    equipment: Res<'w, Equipment>,
 }
 
 impl Saver<'_, '_> {
@@ -216,7 +222,8 @@ impl Saver<'_, '_> {
             arrival: false,
             credits_in: None,
             knowledge: (!self.memory.0.legacy).then(|| self.memory.0.clone()),
-            helmet: *self.helmet,
+            helmet: self.equipment.helmet,
+            wrist: self.equipment.wrist,
             generation: session.generation,
         })
     }

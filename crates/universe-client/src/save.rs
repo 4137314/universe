@@ -46,6 +46,9 @@ pub struct WorldState {
     pub knowledge: Option<universe_procgen::knowledge::Mind>,
     #[serde(default)]
     pub helmet: crate::knowledge::Helmet,
+    /// A wrist computer is worn.
+    #[serde(default)]
+    pub wrist: bool,
     /// World generation: 1 intact cities (older saves), 2 ruins.
     #[serde(default = "first_generation")]
     pub generation: u8,
@@ -202,6 +205,7 @@ pub(crate) mod tests {
             knowledge: None,
             helmet: crate::knowledge::Helmet::Intact,
             generation: 1,
+            wrist: false,
             society: Some(universe_procgen::society::Society::generate(
                 universe_core::Seed(1),
                 &["Ix".into(), "Vash".into()],
@@ -215,10 +219,12 @@ pub(crate) mod tests {
             toml::from_str(&toml::to_string(&state("old", 1)).unwrap()).unwrap();
         table.remove("knowledge");
         table.remove("helmet");
+        table.remove("wrist");
         let old: WorldState = toml::from_str(&toml::to_string(&table).unwrap()).unwrap();
         assert_eq!(old.knowledge, None);
         assert_eq!(old.helmet, crate::knowledge::Helmet::Intact);
         assert_eq!(old.generation, 1, "old worlds keep intact cities");
+        assert!(!old.wrist);
     }
 
     #[test]
