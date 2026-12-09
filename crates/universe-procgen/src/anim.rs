@@ -13,6 +13,8 @@ use crate::creature::{Model, Motion};
 
 /// Seconds a hit flinch lasts.
 pub const HIT_TIME: f32 = 0.35;
+/// Seconds of an attack lunge.
+pub const ATTACK_TIME: f32 = 0.5;
 /// Seconds a death fall takes.
 pub const DEATH_TIME: f32 = 0.7;
 /// Peak swing of a limb at full stride, radians.
@@ -69,6 +71,8 @@ pub enum Action {
     Hit(f32),
     /// Seconds since death.
     Die(f32),
+    /// Seconds since a lunge began.
+    Attack(f32),
 }
 
 /// Everything a pose depends on; small enough to send over the network.
@@ -139,6 +143,15 @@ pub fn pose(model: &Model, s: &AnimState) -> (Joint, Vec<Joint>) {
             rotation: about_x(-0.3 * (PI * t / HIT_TIME).sin()),
             translation: [0.0; 3],
         },
+        Action::Attack(t) if !(0.0..ATTACK_TIME).contains(&t) => Joint::IDENTITY,
+        Action::Attack(t) => {
+            // Lean into the blow and step through it.
+            let k = (PI * t / ATTACK_TIME).sin();
+            Joint {
+                rotation: about_x(0.35 * k),
+                translation: [0.0, 0.0, -0.35 * k],
+            }
+        }
         Action::Die(t) => {
             // Gravity: the fall accelerates.
             let k = (t / DEATH_TIME).clamp(0.0, 1.0);
@@ -166,15 +179,17 @@ pub struct Clip {
 /// Keyframe rate of exported clips.
 pub const FPS: u32 = 30;
 
-/// The standard clips of a model: idle, walk (one looping cycle), hit, die.
+/// The standard clips of a model: idle, walk (one looping cycle), hit, die,
+/// attack.
 #[must_use]
 pub fn clips(model: &Model) -> Vec<Clip> {
     let walk = STRIDE_LENGTH / model.speed.max(0.1);
-    let specs: [(&'static str, f32); 4] = [
+    let specs: [(&'static str, f32); 5] = [
         ("idle", BREATH),
         ("walk", walk),
         ("hit", HIT_TIME),
         ("die", DEATH_TIME),
+        ("attack", ATTACK_TIME),
     ];
     specs
         .into_iter()
@@ -195,6 +210,10 @@ pub fn clips(model: &Model) -> Vec<Clip> {
                         },
                         "die" => AnimState {
                             action: Action::Die(t),
+                            ..AnimState::REST
+                        },
+                        "attack" => AnimState {
+                            action: Action::Attack(t),
                             ..AnimState::REST
                         },
                         _ => AnimState {
@@ -305,6 +324,33 @@ mod tests {
     }
 
     #[test]
+    fn attacks_lunge_forward_against_a_flinch_and_recover() {
+        let m = model();
+        let at = |action| {
+            pose(
+                &m,
+                &AnimState {
+                    action,
+                    ..AnimState::REST
+                },
+            )
+            .0
+        };
+        let lunge = at(Action::Attack(ATTACK_TIME * 0.5));
+        let flinch = at(Action::Hit(HIT_TIME * 0.5));
+        assert!(
+            lunge.rotation[0] * flinch.rotation[0] < 0.0,
+            "leans the other way"
+        );
+        assert!(lunge.translation[2] < -0.1, "steps forward (-Z)");
+        assert_eq!(
+            at(Action::Attack(ATTACK_TIME)),
+            Joint::IDENTITY,
+            "recovered"
+        );
+    }
+
+    #[test]
     fn the_dead_topple_over_and_stay_down() {
         let m = model();
         let tilt = |t| {
@@ -338,7 +384,7 @@ mod tests {
         let c = clips(&m);
         assert_eq!(c, clips(&m));
         let names: Vec<_> = c.iter().map(|c| c.name).collect();
-        assert_eq!(names, ["idle", "walk", "hit", "die"]);
+        assert_eq!(names, ["idle", "walk", "hit", "die", "attack"]);
         let walk = &c[1];
         assert!((walk.duration - STRIDE_LENGTH / m.speed).abs() < 1e-4);
         let (first, last) = (&walk.frames[0], walk.frames.last().unwrap());

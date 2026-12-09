@@ -1,7 +1,7 @@
 //! Spawning and animating box models from `universe_procgen::creature`.
 
 use bevy::prelude::*;
-use universe_procgen::anim::{Action, AnimState, HIT_TIME, pose};
+use universe_procgen::anim::{ATTACK_TIME, Action, AnimState, HIT_TIME, pose};
 use universe_procgen::creature::Model;
 
 /// One animated box of a model: its index in the model's parts.
@@ -47,12 +47,14 @@ impl Gait {
         }
     }
 
-    /// Advances clocks; a finished flinch returns to moving.
+    /// Advances clocks; a finished flinch or lunge returns to moving.
     pub fn tick(&mut self, dt: f32) {
         self.time += dt;
         self.action = match self.action {
             Action::Hit(t) if t + dt >= HIT_TIME => Action::Move,
             Action::Hit(t) => Action::Hit(t + dt),
+            Action::Attack(t) if t + dt >= ATTACK_TIME => Action::Move,
+            Action::Attack(t) => Action::Attack(t + dt),
             Action::Die(t) => Action::Die(t + dt),
             Action::Move => Action::Move,
         };
@@ -128,6 +130,11 @@ mod tests {
         assert!(matches!(g.action, Action::Hit(_)));
         g.tick(HIT_TIME);
         assert_eq!(g.action, Action::Move);
+        g.action = Action::Attack(0.0);
+        g.tick(ATTACK_TIME * 0.5);
+        assert!(matches!(g.action, Action::Attack(_)));
+        g.tick(ATTACK_TIME);
+        assert_eq!(g.action, Action::Move, "lunges end too");
         g.action = Action::Die(0.0);
         g.tick(5.0);
         assert_eq!(g.action, Action::Die(5.0));

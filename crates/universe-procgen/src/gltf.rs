@@ -339,7 +339,7 @@ mod tests {
         let (json, bin) = parse(&glb);
         assert!(balanced(&json), "{json}");
         assert!(json.contains("\"asset\":{\"version\":\"2.0\""));
-        for name in ["idle", "walk", "hit", "die"] {
+        for name in ["idle", "walk", "hit", "die", "attack"] {
             assert!(
                 json.contains(&format!("\"name\":\"{name}\"")),
                 "clip {name}"

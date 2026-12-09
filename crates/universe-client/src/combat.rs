@@ -296,7 +296,7 @@ fn strike(
     time: Res<Time>,
     politics: Option<Res<Politics>>,
     player: Single<&Player>,
-    aliens: Query<(&Alien, &Transform), Without<Dead>>,
+    mut aliens: Query<(&Alien, &Transform, &mut Gait), Without<Dead>>,
     mut vitals: ResMut<Vitals>,
 ) {
     let Some(politics) = politics else { return };
@@ -305,12 +305,18 @@ fn strike(
         player.body.pos[1] as f32,
         player.body.pos[2] as f32,
     );
-    let attackers = aliens
-        .iter()
-        .filter(|(a, t)| politics.0.hostile(a.species) && t.translation.distance(me) < STRIKE + 0.6)
-        .count();
+    let mut attackers: u16 = 0;
+    for (alien, transform, mut gait) in &mut aliens {
+        if politics.0.hostile(alien.species) && transform.translation.distance(me) < STRIKE + 0.6 {
+            attackers += 1;
+            // Each blow is a visible lunge, one after another.
+            if gait.action == Action::Move {
+                gait.action = Action::Attack(0.0);
+            }
+        }
+    }
     if attackers > 0 {
-        vitals.hurt(STRIKE_DPS * attackers as f32 * time.delta_secs());
+        vitals.hurt(STRIKE_DPS * f32::from(attackers) * time.delta_secs());
     }
 }
 

@@ -11,8 +11,8 @@ already speak.
   Peers exchange only the small `AnimState` (walk phase, stride, time,
   action), never bone data.
 - **Clips**: every model has the same standard clips: `idle` (one breath,
-  3 s), `walk` (one looping cycle, 1.6 m), `hit` (0.35 s) and `die` (0.7 s),
-  all at 30 fps.
+  3 s), `walk` (one looping cycle, 1.6 m), `hit` (0.35 s), `die` (0.7 s)
+  and `attack` (a 0.5 s lunge), all at 30 fps.
 - **Rigs**: each model is a set of rigid parts, and each part is a glTF node
   under the model's root. Limbs pivot on their top edge. The root carries
   whole-body motion (flinch, fall).
@@ -34,7 +34,7 @@ so anything a peer cannot rebuild must be checked with a cryptographic hash.
 
 ```bash
 cargo build --release -p universe-export
-target/release/universe-export creature 42 -o ix.glb       # alien + 4 clips
+target/release/universe-export creature 42 -o ix.glb       # alien + 5 clips
 target/release/universe-export player 3 -o suit.glb        # the player's suit
 target/release/universe-export chunk 7 -14 0 -32 --smooth -o ground.glb
 ```
