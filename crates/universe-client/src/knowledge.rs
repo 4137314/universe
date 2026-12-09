@@ -2,7 +2,7 @@
 
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
-use universe_procgen::knowledge::{ActionKind, Graph, Mind};
+use universe_procgen::knowledge::{ActionKind, Graph, Mind, rows};
 
 use crate::dialogue::News;
 
@@ -23,6 +23,24 @@ pub fn learn(memory: &mut Memory, news: &mut News, kind: ActionKind, what: &str)
     if !titles.is_empty() {
         news.post(&[format!("Remembered: {}", titles.join(", "))]);
     }
+}
+
+/// The first thing an amnesiac survivor thinks, naming their seeded memories.
+#[must_use]
+pub fn opening_line(graph: &Graph, mind: &Mind) -> String {
+    let titles: Vec<String> = rows(graph, mind)
+        .into_iter()
+        .filter(|r| r.domain != "survival" && mind.knows(&r.id))
+        .map(|r| r.title)
+        .collect();
+    let list = match titles.split_last() {
+        Some((last, [])) => last.clone(),
+        Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
+        None => "little more".to_owned(),
+    };
+    format!(
+        "My helmet is cracked. I remember fire, shelter, clean water... and {list}. Nothing else."
+    )
 }
 
 /// The helmet's HUD hardware.
@@ -46,5 +64,55 @@ pub struct KnowledgePlugin;
 impl Plugin for KnowledgePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Memory>().init_resource::<Helmet>();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn opening_line_names_the_seeded_memories() {
+        let graph = Graph::embedded();
+        let mind = Mind {
+            legacy: false,
+            known: [
+                "fire",
+                "shelter",
+                "water_filtering",
+                "woodworking",
+                "ore_recognition",
+            ]
+            .into_iter()
+            .map(String::from)
+            .collect(),
+            notes: std::collections::BTreeMap::new(),
+        };
+        let line = opening_line(graph, &mind);
+        let wood = &graph.get("woodworking").unwrap().title;
+        let rocks = &graph.get("ore_recognition").unwrap().title;
+        assert!(
+            line.starts_with("My helmet is cracked. I remember fire, shelter, clean water... and ")
+        );
+        assert!(line.ends_with(". Nothing else."), "{line}");
+        assert!(
+            line.contains(&format!("{wood} and {rocks}"))
+                || line.contains(&format!("{rocks} and {wood}")),
+            "{line}"
+        );
+        let three = Mind {
+            known: mind
+                .known
+                .iter()
+                .cloned()
+                .chain(["cultivation".into()])
+                .collect(),
+            ..mind
+        };
+        assert_eq!(
+            opening_line(graph, &three).matches(", ").count(),
+            3,
+            "two commas from the basics, one in the list"
+        );
     }
 }

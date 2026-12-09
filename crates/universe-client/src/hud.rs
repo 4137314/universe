@@ -15,6 +15,7 @@ use universe_procgen::matter::Tool;
 
 use crate::interact::Digging;
 use crate::inventory::{Inventory, SLOTS};
+use crate::knowledge::Helmet;
 use crate::player::Player;
 use crate::session::SaveNotice;
 use crate::vitals::{MAX, Vitals, compass};
@@ -68,6 +69,7 @@ impl Plugin for HudPlugin {
                 damage_flash,
                 dig_line,
                 status_line,
+                helmet,
             )
                 .in_set(InWorld),
         );
@@ -123,16 +125,21 @@ struct StatusLine;
 fn status_line(
     politics: Option<Res<crate::dialogue::Politics>>,
     news: Res<crate::dialogue::News>,
+    helmet: Res<Helmet>,
     mut line: Single<&mut Text, With<StatusLine>>,
 ) {
-    let Some(p) = politics else { return };
-    let mut out = format!("{:.2} cr   |   {}", p.0.credits, p.0.title());
-    let bounty: f32 = p.0.bounty.iter().sum();
-    if bounty > 0.0 {
-        let _ = write!(out, "   |   WANTED {bounty:.0} cr");
+    let mut out = String::new();
+    // A cracked helmet still speaks the survivor's thoughts, but shows no status.
+    if let (Some(p), Helmet::Intact) = (politics, *helmet) {
+        out = format!("{:.2} cr   |   {}", p.0.credits, p.0.title());
+        let bounty: f32 = p.0.bounty.iter().sum();
+        if bounty > 0.0 {
+            let _ = write!(out, "   |   WANTED {bounty:.0} cr");
+        }
+        out.push('\n');
     }
     if news.left > 0.0 {
-        let _ = write!(out, "\n{}", news.text);
+        out.push_str(&news.text);
     }
     if line.0 != out {
         line.0 = out;
@@ -262,16 +269,34 @@ fn spawn_vitals(commands: &mut Commands) {
         });
 }
 
+/// The compass panel; needs an intact helmet.
+#[derive(Component)]
+struct Compass;
+
+/// Shows or hides what the helmet's hardware can drive.
+fn helmet(helmet: Res<Helmet>, mut compass: Query<&mut Visibility, With<Compass>>) {
+    let shown = match *helmet {
+        Helmet::Intact => Visibility::Inherited,
+        Helmet::Cracked => Visibility::Hidden,
+    };
+    for mut v in &mut compass {
+        v.set_if_neq(shown);
+    }
+}
+
 fn spawn_compass(commands: &mut Commands) {
     // Compass and location, top centre.
     commands
-        .spawn(Node {
-            position_type: PositionType::Absolute,
-            top: px(12),
-            width: percent(100),
-            justify_content: JustifyContent::Center,
-            ..default()
-        })
+        .spawn((
+            Compass,
+            Node {
+                position_type: PositionType::Absolute,
+                top: px(12),
+                width: percent(100),
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+        ))
         .with_children(|row| {
             row.spawn((
                 Node {

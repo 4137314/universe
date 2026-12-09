@@ -31,6 +31,11 @@ technology.
   death, digging, crafting) are built by Blender, headless and
   deterministically, from `assets/specs/survivor.toml`; feet adapt to the
   voxels underfoot and the upper body follows the camera.
+- **Waking with no memory.** A new world starts after a crash, in the wild,
+  with a cracked helmet and only survival basics plus a few seeded memories.
+  Recipes unlock as you recover a map of real science (fire, metallurgy,
+  glass, semiconductors, plasma...) by digging and crafting: `Tab`, then `n`.
+  Worlds saved before this keep everything.
 - **Survive and build.** Mine with real tools (no one-hit breaking), smelt
   and fabricate at workbenches, furnaces and CNC fabricators; eat and drink
   (2500 kcal and 2.5 L a day, more in deserts); avoid lava and long falls.

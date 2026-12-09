@@ -7,6 +7,7 @@ use bevy::prelude::*;
 use bevy::window::{CursorGrabMode, CursorOptions};
 use universe_core::Seed;
 use universe_procgen::crash::crash_site;
+use universe_procgen::knowledge::Graph;
 use universe_procgen::parkour::{ledge, wall_ahead};
 use universe_procgen::physics::{Body, overlaps, spawn_point, step_climbing};
 use universe_procgen::voxel::Voxel;
@@ -14,8 +15,9 @@ use universe_render::{InWorld, WorldReady};
 use universe_render::{WorldCamera, WorldGen};
 
 use crate::crafting::CraftingOpen;
+use crate::dialogue::News;
 use crate::keymap::{Action, Keymap};
-use crate::knowledge::CrashStart;
+use crate::knowledge::{CrashStart, Memory, opening_line};
 use crate::movement::{
     JumpTimers, MANTLE_TIME, SLIDE_TIME, accelerate, approach, head_bob, mantle_path, slide_speed,
 };
@@ -126,12 +128,14 @@ fn spawn(
     world: Res<WorldGen>,
     at: Option<Res<SpawnAt>>,
     crash: Option<Res<CrashStart>>,
+    (memory, mut news): (Res<Memory>, ResMut<News>),
 ) {
     let w = &world.world;
     let (x, z) = match (at, crash) {
         (Some(at), _) => (at.0[0], at.0[1]),
         (None, Some(crash)) => {
             commands.remove_resource::<CrashStart>();
+            news.post(&[opening_line(Graph::embedded(), &memory.0)]);
             crash_site(w, Seed(crash.0))
         }
         (None, None) => w.street_near(0, 0, SPAWN_SEARCH).unwrap_or((0, 0)),
