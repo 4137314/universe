@@ -99,6 +99,8 @@ fn spawn(mut commands: Commands, atlas: Res<AtlasImage>) {
             position_type: PositionType::Absolute,
             top: Val::Px(26.0),
             right: Val::Px(10.0),
+            // Long thoughts wrap instead of running over the vitals, top left.
+            max_width: Val::Percent(55.0),
             ..default()
         },
     ));

@@ -31,7 +31,7 @@ pub fn opening_line(graph: &Graph, mind: &Mind) -> String {
     let titles: Vec<String> = rows(graph, mind)
         .into_iter()
         .filter(|r| r.domain != "survival" && mind.knows(&r.id))
-        .map(|r| r.title)
+        .map(|r| sentence_case(&r.title))
         .collect();
     let list = match titles.split_last() {
         Some((last, [])) => last.clone(),
@@ -41,6 +41,14 @@ pub fn opening_line(graph: &Graph, mind: &Mind) -> String {
     format!(
         "My helmet is cracked. I remember fire, shelter, clean water... and {list}. Nothing else."
     )
+}
+
+/// A title as it reads mid-sentence: "Reading rocks" -> "reading rocks".
+fn sentence_case(title: &str) -> String {
+    let mut chars = title.chars();
+    chars
+        .next()
+        .map_or_else(String::new, |c| c.to_lowercase().chain(chars).collect())
 }
 
 /// The helmet's HUD hardware.
@@ -89,8 +97,9 @@ mod tests {
             notes: std::collections::BTreeMap::new(),
         };
         let line = opening_line(graph, &mind);
-        let wood = &graph.get("woodworking").unwrap().title;
-        let rocks = &graph.get("ore_recognition").unwrap().title;
+        let wood = sentence_case(&graph.get("woodworking").unwrap().title);
+        let rocks = sentence_case(&graph.get("ore_recognition").unwrap().title);
+        assert_eq!(rocks, "reading rocks");
         assert!(
             line.starts_with("My helmet is cracked. I remember fire, shelter, clean water... and ")
         );
