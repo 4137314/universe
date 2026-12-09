@@ -11,7 +11,11 @@ use bevy::gltf::{Gltf, GltfAssetLabel};
 use bevy::prelude::*;
 use bevy::world_serialization::{WorldAsset, WorldAssetRoot};
 
-use super::clips::{ANCHORS, BodyState, Clip, Layer, OneShot, playback_rate, select};
+use bevy::app::AnimationSystems;
+use bevy::transform::TransformSystems;
+
+use super::clips::{ANCHORS, BONES, BodyState, Clip, Layer, OneShot, playback_rate, select};
+use super::ik::{Skeleton, ik};
 
 /// Where the survivor lives in the `embedded` asset source.
 const PATH: &str = "embedded://survivor.glb";
@@ -48,6 +52,10 @@ pub struct Survivor {
     pub layer: Layer,
     /// Which LOD mesh shows (0 = full detail).
     pub lod: usize,
+    /// Camera pitch the upper body follows (rad, up positive).
+    pub look_pitch: f32,
+    /// Turning speed (rad/s, left positive), for leaning into turns.
+    pub yaw_rate: f32,
     weights: [f32; Clip::ALL.len()],
     /// Shared cycle position of the locomotion clips, so feet stay in step.
     phase: f32,
@@ -67,6 +75,8 @@ impl Survivor {
             },
             layer: Layer::default(),
             lod,
+            look_pitch: 0.0,
+            yaw_rate: 0.0,
             weights,
             phase: 0.0,
             player: None,
@@ -114,7 +124,12 @@ impl Plugin for SurvivorPlugin {
             nodes: HashMap::new(),
             durations: HashMap::new(),
         })
-        .add_systems(Update, (build_graph, attach, show_lod, drive).chain());
+        .add_systems(Update, (build_graph, attach, show_lod, drive).chain())
+        .add_systems(
+            PostUpdate,
+            ik.after(AnimationSystems)
+                .before(TransformSystems::Propagate),
+        );
     }
 }
 
@@ -155,6 +170,8 @@ fn attach(
     assets: Res<SurvivorAssets>,
     players: Query<Entity, (With<AnimationPlayer>, Without<AnimationGraphHandle>)>,
     parents: Query<&ChildOf>,
+    children: Query<&Children>,
+    names: Query<&Name>,
     mut survivors: Query<&mut Survivor>,
 ) {
     let Some(graph) = &assets.graph else {
@@ -164,6 +181,14 @@ fn attach(
         for up in parents.iter_ancestors(player) {
             if let Ok(mut survivor) = survivors.get_mut(up) {
                 survivor.player = Some(player);
+                let bones = children
+                    .iter_descendants(up)
+                    .filter_map(|e| {
+                        let name = names.get(e).ok()?;
+                        BONES.iter().find(|b| **b == name.as_str()).map(|b| (*b, e))
+                    })
+                    .collect();
+                commands.entity(up).insert(Skeleton(bones));
                 commands
                     .entity(player)
                     .insert(AnimationGraphHandle(graph.clone()));
