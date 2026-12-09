@@ -7,7 +7,7 @@
 use serde::{Deserialize, Serialize};
 
 /// Version of the wire protocol; peers with a different value refuse to sync.
-pub const PROTOCOL_VERSION: u32 = 1;
+pub const PROTOCOL_VERSION: u32 = 2;
 
 /// A 64-bit seed from which content is derived deterministically.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

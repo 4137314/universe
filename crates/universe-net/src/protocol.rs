@@ -22,6 +22,10 @@ pub enum GameMessage {
         yaw: f32,
         pitch: f32,
         skin: u32,
+        /// The move under way as a wire id (0 = none; see `MoveId::act`).
+        act: u8,
+        /// Milliseconds into that move.
+        act_t: u16,
         name: String,
     },
     /// A voxel changed.
@@ -64,7 +68,7 @@ const POSE: u8 = 1;
 const EDIT: u8 = 2;
 const CHAT: u8 = 3;
 /// Kind, position, yaw, pitch, skin and the name length.
-const POSE_FIXED: usize = 1 + 24 + 8 + 4 + 1;
+const POSE_FIXED: usize = 1 + 24 + 8 + 4 + 3 + 1;
 
 /// Little-endian reader over a byte slice that fails instead of panicking.
 struct Reader<'a>(&'a [u8]);
@@ -135,6 +139,8 @@ impl GameMessage {
                 yaw,
                 pitch,
                 skin,
+                act,
+                act_t,
                 name,
             } => {
                 let name = clip(name, MAX_NAME);
@@ -145,6 +151,8 @@ impl GameMessage {
                 out.extend_from_slice(&yaw.to_le_bytes());
                 out.extend_from_slice(&pitch.to_le_bytes());
                 out.extend_from_slice(&skin.to_le_bytes());
+                out.push(*act);
+                out.extend_from_slice(&act_t.to_le_bytes());
                 out.push(name.len() as u8);
                 out.extend_from_slice(name.as_bytes());
             }
@@ -174,6 +182,8 @@ impl GameMessage {
                 let pos = [r.f64()?, r.f64()?, r.f64()?];
                 let (yaw, pitch) = (r.f32()?, r.f32()?);
                 let skin = u32::from_le_bytes(r.take()?);
+                let [act] = r.take()?;
+                let act_t = u16::from_le_bytes(r.take()?);
                 let [len] = r.take()?;
                 let name = text(r.0, MAX_NAME)?;
                 if name.len() != usize::from(len) {
@@ -188,6 +198,8 @@ impl GameMessage {
                     yaw,
                     pitch,
                     skin,
+                    act,
+                    act_t,
                     name,
                 })
             }
@@ -216,8 +228,24 @@ mod tests {
             yaw: 1.25,
             pitch: -0.5,
             skin: 42,
+            act: 0,
+            act_t: 0,
             name: "Ada".into(),
         }
+    }
+
+    #[test]
+    fn pose_round_trips_with_act() {
+        let m = GameMessage::Pose {
+            pos: [1.0, 2.0, 3.0],
+            yaw: 0.5,
+            pitch: 0.25,
+            skin: 0,
+            act: 7,
+            act_t: 1234,
+            name: "Bo".into(),
+        };
+        assert_eq!(GameMessage::decode(&m.encode()), Ok(m));
     }
 
     #[test]

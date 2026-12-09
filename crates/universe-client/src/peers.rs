@@ -5,6 +5,8 @@
 //! their motion with the same deterministic `anim::pose` as everything else,
 //! so walking looks identical on every screen without sending any bones.
 
+use universe_procgen::moves::{MoveId, MoveTable};
+
 /// Seconds between pose updates (10 Hz).
 pub const SEND_EVERY: f32 = 0.1;
 /// A still player re-sends their pose this often, so peers know they're there.
@@ -70,12 +72,31 @@ pub fn evict(tracked: &[f32], distance: f32) -> Option<usize> {
     (distance < d).then_some(far)
 }
 
-/// The pose last sent: position, yaw and pitch.
+/// The pose last sent: position, yaw, pitch and the move under way.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Sent {
     pub pos: [f64; 3],
     pub yaw: f32,
     pub pitch: f32,
+    /// Wire id of the move (0 = none).
+    pub act: u8,
+}
+
+/// The move a peer reports; ids this build does not know count as none.
+#[must_use]
+pub fn act_of(act: u8) -> Option<MoveId> {
+    MoveId::from_act(act)
+}
+
+/// A remote move `t` seconds in, advanced by `dt`: it ends once past its
+/// duration, so a lost packet cannot leave a peer rolling forever.
+#[must_use]
+pub fn advance_act(act: Option<MoveId>, t: f32, dt: f32) -> (Option<MoveId>, f32) {
+    let t = t + dt;
+    match act {
+        Some(m) if t <= MoveTable::embedded().get(m).duration => (Some(m), t),
+        _ => (None, 0.0),
+    }
 }
 
 /// Whether to send `now`, `since` seconds after `last` went out.
@@ -87,7 +108,8 @@ pub fn should_send(last: Option<Sent>, now: Sent, since: f32) -> bool {
     let moved = (0..3).any(|a| (now.pos[a] - last.pos[a]).abs() > 0.01)
         || (now.yaw - last.yaw).abs() > 0.01
         || (now.pitch - last.pitch).abs() > 0.01;
-    since >= KEEPALIVE || (moved && since >= SEND_EVERY)
+    // A move starting or ending goes out at once: peers see it on time.
+    now.act != last.act || since >= KEEPALIVE || (moved && since >= SEND_EVERY)
 }
 
 /// Where to draw a remote player this frame: glides toward the latest pose,
@@ -105,12 +127,42 @@ pub fn glide(drawn: [f32; 3], target: [f32; 3], dt: f32) -> [f32; 3] {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use universe_procgen::moves::{MoveId, MoveTable};
+
+    #[test]
+    fn unknown_act_is_ignored() {
+        assert_eq!(act_of(0), None);
+        assert_eq!(act_of(u8::MAX), None);
+        assert_eq!(act_of(MoveId::Roll.act()), Some(MoveId::Roll));
+    }
 
     const HERE: Sent = Sent {
         pos: [1.0, 2.0, 3.0],
         yaw: 0.5,
         pitch: 0.0,
+        act: 0,
     };
+
+    #[test]
+    fn a_new_move_is_sent_at_once() {
+        let rolling = Sent {
+            act: MoveId::Roll.act(),
+            ..HERE
+        };
+        assert!(should_send(Some(HERE), rolling, 0.0));
+        assert!(!should_send(Some(rolling), rolling, 0.0));
+    }
+
+    #[test]
+    fn remote_move_ends_after_its_duration() {
+        let d = MoveTable::embedded().get(MoveId::Roll).duration;
+        assert_eq!(
+            advance_act(Some(MoveId::Roll), 0.0, 0.1),
+            (Some(MoveId::Roll), 0.1)
+        );
+        assert_eq!(advance_act(Some(MoveId::Roll), d, 0.1), (None, 0.0));
+        assert_eq!(advance_act(None, 0.3, 0.1), (None, 0.0));
+    }
 
     #[test]
     fn packet_velocity_is_steady_and_ignores_steps() {
@@ -213,10 +265,16 @@ mod systems {
     use universe_procgen::voxel::Voxel;
     use universe_render::{DirtyChunks, InWorld, WorldCamera, WorldGen};
 
-    use super::{EditBudget, MAX_PEERS, STALE, Sent, evict, glide, packet_velocity, should_send};
+    use universe_procgen::moves::MoveId;
+
+    use super::{
+        EditBudget, MAX_PEERS, STALE, Sent, act_of, advance_act, evict, glide, packet_velocity,
+        should_send,
+    };
     use crate::avatar::{SURVIVOR_SCALE, turn_rate};
     use crate::character::{BodyState, Survivor, SurvivorAssets, lod_for, spawn_survivor};
     use crate::dialogue::News;
+    use crate::moves::Moves;
     use crate::network::{Inbox, Network, Outbox};
     use crate::player::{Player, PlayerMove, STEP};
     use crate::settings::Settings;
@@ -234,6 +292,9 @@ mod systems {
         vel: Vec3,
         silent: f32,
         budget: EditBudget,
+        /// The move the peer reports and seconds into it, advanced locally.
+        act: Option<MoveId>,
+        act_t: f32,
     }
 
     /// Remote avatars by peer id.
@@ -261,7 +322,7 @@ mod systems {
     fn send_pose(
         time: Res<Time>,
         net: Option<Res<Network>>,
-        player: Single<&Player>,
+        (player, moves): (Single<&Player>, Res<Moves>),
         mut outbox: ResMut<Outbox>,
         mut last: Local<(Option<Sent>, f32)>,
     ) {
@@ -275,6 +336,7 @@ mod systems {
             pos: [b.pos[0], b.pos[1] - f64::from(b.half[1]), b.pos[2]],
             yaw: player.yaw,
             pitch: player.pitch,
+            act: moves.current().map_or(0, MoveId::act),
         };
         if !should_send(*sent, now, *since) {
             return;
@@ -288,6 +350,10 @@ mod systems {
             pitch: now.pitch,
             // Everyone plays the survivor; the field stays for older peers.
             skin: 0,
+            act: now.act,
+            act_t: moves.state.current.map_or(0, |(_, t)| {
+                (t * 1000.0).clamp(0.0, f32::from(u16::MAX)) as u16
+            }),
             name: id[id.len().saturating_sub(6)..].to_owned(),
         });
     }
@@ -312,8 +378,14 @@ mod systems {
         for (peer, message) in &inbox.0 {
             match message {
                 GameMessage::Pose {
-                    pos, yaw, pitch, ..
+                    pos,
+                    yaw,
+                    pitch,
+                    act,
+                    act_t,
+                    ..
                 } => {
+                    let (act, act_t) = (act_of(*act), f32::from(*act_t) / 1000.0);
                     let target = Vec3::new(pos[0] as f32, pos[1] as f32, pos[2] as f32);
                     if let Some(mut r) = remotes.0.get(peer).and_then(|&e| avatars.get_mut(e).ok())
                     {
@@ -324,6 +396,8 @@ mod systems {
                         r.yaw = *yaw;
                         r.pitch = *pitch;
                         r.silent = 0.0;
+                        r.act = act;
+                        r.act_t = act_t;
                         continue;
                     }
                     if remotes.0.len() >= MAX_PEERS {
@@ -354,6 +428,8 @@ mod systems {
                             vel: Vec3::ZERO,
                             silent: 0.0,
                             budget: EditBudget::default(),
+                            act,
+                            act_t,
                         },
                         Transform::from_translation(target).with_scale(Vec3::splat(SURVIVOR_SCALE)),
                     ));
@@ -414,10 +490,12 @@ mod systems {
                 r.vel = r.vel.lerp(Vec3::ZERO, (6.0 * dt).min(1.0));
             }
             let vel = r.vel;
+            (r.act, r.act_t) = advance_act(r.act, r.act_t, dt);
             survivor.state = BodyState {
                 speed: vel.xz().length(),
                 grounded: vel.y.abs() < AIRBORNE,
                 fall_speed: -vel.y,
+                act: r.act,
                 ..BodyState::default()
             };
             survivor.look_pitch = r.pitch;
