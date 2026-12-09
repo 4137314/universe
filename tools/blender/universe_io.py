@@ -101,20 +101,61 @@ class IMPORT_OT_universe(bpy.types.Operator):
         return {"FINISHED"}
 
 
+class OBJECT_OT_universe_forge(bpy.types.Operator):
+    """Build a character from its forge spec in this session (rig, body, LODs, every clip)"""
+
+    bl_idname = "object.universe_forge"
+    bl_label = "Universe: build character from spec"
+    bl_options = {"REGISTER"}
+
+    spec: StringProperty(
+        name="Spec",
+        description="forge spec (TOML); default: the survivor",
+        subtype="FILE_PATH",
+        default="",
+    )
+
+    def invoke(self, context, _event):
+        return context.window_manager.invoke_props_dialog(self)
+
+    def execute(self, _context):
+        import sys
+
+        here = os.path.dirname(os.path.abspath(__file__))
+        if here not in sys.path:
+            sys.path.insert(0, here)
+        from forge import build
+
+        spec = self.spec or os.path.join(here, "..", "..", "assets", "specs", "survivor.toml")
+        try:
+            built = build.run(os.path.abspath(spec), with_motion=True, factory=False)
+        except SystemExit as e:
+            self.report({"ERROR"}, str(e))
+            return {"CANCELLED"}
+        self.report({"INFO"}, f"built {built['spec'].name}: {len(built['actions'])} clips")
+        return {"FINISHED"}
+
+
 def menu_import(self, _context):
     self.layout.operator(IMPORT_OT_universe.bl_idname, text="Universe (.glb from seed)")
 
 
-CLASSES = (UniversePreferences, IMPORT_OT_universe)
+def menu_add(self, _context):
+    self.layout.operator(OBJECT_OT_universe_forge.bl_idname, text="Universe character (forge)")
+
+
+CLASSES = (UniversePreferences, IMPORT_OT_universe, OBJECT_OT_universe_forge)
 
 
 def register():
     for c in CLASSES:
         bpy.utils.register_class(c)
     bpy.types.TOPBAR_MT_file_import.append(menu_import)
+    bpy.types.VIEW3D_MT_add.append(menu_add)
 
 
 def unregister():
+    bpy.types.VIEW3D_MT_add.remove(menu_add)
     bpy.types.TOPBAR_MT_file_import.remove(menu_import)
     for c in reversed(CLASSES):
         bpy.utils.unregister_class(c)

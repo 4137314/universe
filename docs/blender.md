@@ -51,3 +51,56 @@ File > Import > Universe generates and imports content by seed.
    the game, the export and every peer get it at once.
 3. Keep the low presets working. Smooth ground, native resolution and
    other modern effects are additions for `high` and `ultra`.
+
+## forge: the survivor, built by Blender
+
+The protagonist is the same for everyone: an alien survivor built by
+Blender, headless, from `assets/specs/survivor.toml`. The scripts in
+`tools/blender/forge/` produce `assets/models/survivor.glb`, which is
+committed, so building the game never needs Blender.
+
+The pipeline runs these stages in order:
+
+| Stage | Module | What it does |
+|-------|--------|--------------|
+| Spec | `spec.py` | Reads the TOML: seed, proportions, palette, LOD budgets, the clip list |
+| Skeleton | `skeleton.py` | The **skeleton standard** (35 bones). The game addresses bones by these names. Blender is Z-up facing +Y, which exports as glTF Y-up facing -Z. |
+| Body | `body.py` | A skin-modifier sculpt over the bones with heat weights (≤ 4 influences), plus rigid suit pieces, each weighted to one bone |
+| Materials | `materials.py` | Skin, suit, plate and glowing accent |
+| LOD | `lod.py` | 12k / 3k / 800 triangle LODs on the same rig |
+| Motion | `motion/` | One module per family: `locomotion`, `air`, `parkour`, `combat`, `work` |
+| Export | `export.py` | Fixed glTF options: one animation per clip, one skin, scene extras with versions and `stride_m` |
+
+**Motion.** The motion modules describe a `posture.Body` per frame:
+- where the pelvis goes;
+- where feet and hands go, placed with IK;
+- free rotations for everything else.
+
+Locomotion clips play in place: planted feet slide back at exactly the
+clip's ground speed, so they stick to the ground when the game moves the
+character at `stride_m / duration`.
+
+**Determinism.** All randomness comes from `rand.stream(seed, stage)`, and
+Blender starts from factory settings. `verify.sh` builds twice and compares
+FNV-1a content ids.
+
+**Checks.** `tests/run.sh` runs the checks headless:
+- skeleton and mesh budgets;
+- weights;
+- loop closure;
+- no foot slip (< 0.05 m/s while planted);
+- clip-specific poses;
+- export size and names.
+
+```bash
+nix shell nixpkgs#blender -c tools/blender/forge/tests/run.sh   # all checks
+nix run .#forge                                                 # rebuild survivor.glb (+ .contentid)
+BLENDER=blender tools/blender/forge/verify.sh assets/specs/survivor.toml assets/models/survivor.glb
+blender -b --factory-startup -P tools/blender/forge/preview.py -- \
+  --spec assets/specs/survivor.toml --out /tmp/look --clip walk --clip run   # contact sheets (Cycles, CPU)
+```
+
+**Editing.** Change the spec, or add a clip family module, then rebuild,
+run the checks and commit the new `.glb` with its `.contentid`. In Blender,
+Add > Universe character (forge) builds the same thing in your session so
+you can look at it and tweak it. The spec stays the source of truth.

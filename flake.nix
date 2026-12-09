@@ -134,6 +134,19 @@
           type = "app";
           program = "${self.packages.${pkgs.system}.universe}/bin/universe";
         };
+        # `nix run .#forge`: rebuild the survivor from its spec with the
+        # pinned Blender, from the repository root.
+        forge = {
+          type = "app";
+          program = "${pkgs.writeShellScript "forge" ''
+            set -euo pipefail
+            ${pkgs.blender}/bin/blender -b --factory-startup --python-exit-code 1 \
+              -P tools/blender/forge/build.py -- \
+              --spec "''${1:-assets/specs/survivor.toml}" --out "''${2:-assets/models/survivor.glb}"
+            ${pkgs.python3}/bin/python3 tools/blender/forge/contentid.py "''${2:-assets/models/survivor.glb}" \
+              | cut -d' ' -f1 > "''${2:-assets/models/survivor.glb}.contentid"
+          ''}";
+        };
         default = universe;
       });
 

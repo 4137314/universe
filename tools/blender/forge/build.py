@@ -15,13 +15,20 @@ import bpy  # noqa: E402
 from forge import body, checks, lod, materials, skeleton, spec as specs  # noqa: E402
 
 
-def clear():
-    bpy.ops.wm.read_factory_settings(use_empty=True)
+def clear(factory: bool = True):
+    """An empty scene: factory settings headless (deterministic), or just
+    a fresh scene inside a running Blender session."""
+    if factory:
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        return
+    for obj in list(bpy.context.scene.objects):
+        bpy.data.objects.remove(obj)
+    bpy.data.orphans_purge(do_recursive=True)
 
 
-def run(spec_path: str) -> dict:
+def run(spec_path: str, with_motion: bool = False, factory: bool = True) -> dict:
     """Builds everything for a spec; returns the built objects by role."""
-    clear()
+    clear(factory)
     s = specs.load(spec_path)
     rig = skeleton.build(s)
     problems = checks.bones(rig)
@@ -29,9 +36,16 @@ def run(spec_path: str) -> dict:
     materials.apply(s, mesh)
     lods = lod.build(mesh, s.lods)
     problems += checks.mesh(lods, s)
+    actions = []
+    if with_motion:
+        from forge import motion
+
+        actions = motion.build_all(s, rig)
+        for act, clip in zip(actions, s.clips):
+            problems += [f"{clip.name}: {p}" for p in checks.clip(rig, act, clip)]
     if problems:
         raise SystemExit("\n".join(problems))
-    return {"spec": s, "rig": rig, "lods": lods}
+    return {"spec": s, "rig": rig, "lods": lods, "actions": actions}
 
 
 def main(argv):
@@ -39,10 +53,12 @@ def main(argv):
     ap.add_argument("--spec", required=True)
     ap.add_argument("--out")
     args = ap.parse_args(argv)
-    built = run(args.spec)
+    built = run(args.spec, with_motion=bool(args.out))
     if args.out:
-        from forge import export
+        from forge import contentid, export
+
         export.write(args.out, built)
+        print("forge: wrote", args.out, contentid.of_file(args.out))
     print("forge: built", built["spec"].name)
 
 
