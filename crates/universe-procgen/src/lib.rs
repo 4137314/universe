@@ -15,6 +15,7 @@ pub mod crash;
 pub mod creature;
 pub mod edits;
 pub mod gltf;
+pub mod hud;
 pub mod knowledge;
 pub mod language;
 pub mod matter;

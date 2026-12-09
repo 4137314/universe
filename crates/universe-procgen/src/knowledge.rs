@@ -96,7 +96,7 @@ pub struct Graph {
     index: HashMap<String, usize>,
 }
 
-const FILES: [&str; 8] = [
+const FILES: [&str; 9] = [
     include_str!("../../../assets/knowledge/survival.toml"),
     include_str!("../../../assets/knowledge/materials.toml"),
     include_str!("../../../assets/knowledge/metallurgy.toml"),
@@ -105,6 +105,7 @@ const FILES: [&str; 8] = [
     include_str!("../../../assets/knowledge/electronics.toml"),
     include_str!("../../../assets/knowledge/energy.toml"),
     include_str!("../../../assets/knowledge/optics.toml"),
+    include_str!("../../../assets/knowledge/computing.toml"),
 ];
 
 impl Graph {
@@ -352,7 +353,7 @@ pub struct Row {
 }
 
 /// Domains in screen order.
-pub const DOMAINS: [&str; 8] = [
+pub const DOMAINS: [&str; 9] = [
     "survival",
     "materials",
     "metallurgy",
@@ -361,6 +362,7 @@ pub const DOMAINS: [&str; 8] = [
     "electronics",
     "energy",
     "optics",
+    "computing",
 ];
 
 /// The knowledge screen: known, noted and frontier nodes, by domain then tier.
@@ -453,7 +455,7 @@ mod tests {
 
     #[test]
     fn embedded_graph_is_valid() {
-        assert_eq!(Graph::embedded().nodes().len(), 20);
+        assert_eq!(Graph::embedded().nodes().len(), 24);
     }
 
     fn recipe_ids() -> Vec<String> {

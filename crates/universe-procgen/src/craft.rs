@@ -59,6 +59,39 @@ pub enum Item {
     Ration,
     /// Flask of filtered water.
     Flask,
+    /// Worn equipment that drives the HUD.
+    Gear(Gear),
+}
+
+/// Worn equipment (see [`crate::hud`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Gear {
+    HelmetMk1,
+    HelmetMk2,
+    WristComputer,
+}
+
+impl Gear {
+    pub const ALL: [Gear; 3] = [Gear::HelmetMk1, Gear::HelmetMk2, Gear::WristComputer];
+
+    /// Stable id, the part after `gear:`.
+    #[must_use]
+    pub fn id(self) -> &'static str {
+        match self {
+            Gear::HelmetMk1 => "helmet_mk1",
+            Gear::HelmetMk2 => "helmet_mk2",
+            Gear::WristComputer => "wrist_computer",
+        }
+    }
+
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Gear::HelmetMk1 => "Mk1 helmet",
+            Gear::HelmetMk2 => "Mk2 helmet",
+            Gear::WristComputer => "wrist computer",
+        }
+    }
 }
 
 impl Item {
@@ -72,6 +105,7 @@ impl Item {
             Item::Ammo => "ammo".to_owned(),
             Item::Ration => "ration".to_owned(),
             Item::Flask => "flask".to_owned(),
+            Item::Gear(g) => format!("gear:{}", g.id()),
         }
     }
 
@@ -83,6 +117,12 @@ impl Item {
             "ration" => return Some(Item::Ration),
             "flask" => return Some(Item::Flask),
             _ => {}
+        }
+        if let Some(name) = id.strip_prefix("gear:") {
+            return Gear::ALL
+                .into_iter()
+                .find(|g| g.id() == name)
+                .map(Item::Gear);
         }
         if let Some(name) = id.strip_prefix("weapon:") {
             return Arm::ALL
@@ -108,6 +148,7 @@ impl Item {
             Item::Ammo => "cartridges".to_owned(),
             Item::Ration => "algae ration".to_owned(),
             Item::Flask => "water flask".to_owned(),
+            Item::Gear(g) => g.name().to_owned(),
             Item::Block(v) => crate::matter::material(v)
                 .map_or_else(|| format!("block {}", v.0), |m| m.name.to_owned()),
         }
@@ -195,6 +236,7 @@ pub fn recipes() -> Vec<Recipe> {
         ),
     ];
     out.extend(arms());
+    out.extend(gear());
     // Twenty copper-jacketed steel-core rounds with carbon-based propellant.
     out.push(Recipe {
         output: Item::Ammo,
@@ -236,6 +278,43 @@ pub fn recipes() -> Vec<Recipe> {
         });
     }
     out
+}
+
+/// Worn electronics, all made at the fabricator.
+fn gear() -> Vec<Recipe> {
+    let r = |g, inputs: &[(Resource, f32)]| Recipe {
+        output: Item::Gear(g),
+        count: 1,
+        station: Station::Fabricator,
+        inputs: inputs.to_vec(),
+    };
+    vec![
+        // Aluminium shell, glass visor, a small head-up display and its wiring.
+        r(
+            Gear::HelmetMk1,
+            &[(Aluminium, 1.2), (Silicon, 0.4), (Copper, 0.05)],
+        ),
+        // As Mk1, plus a grating spectrometer with a neon calibration lamp.
+        r(
+            Gear::HelmetMk2,
+            &[
+                (Aluminium, 1.3),
+                (Silicon, 0.6),
+                (Copper, 0.1),
+                (Neon, 0.01),
+            ],
+        ),
+        // About 250 g: case, board, screen, a small iron-phosphate cell.
+        r(
+            Gear::WristComputer,
+            &[
+                (Aluminium, 0.15),
+                (Silicon, 0.05),
+                (Copper, 0.03),
+                (Iron, 0.02),
+            ],
+        ),
+    ]
 }
 
 /// Weapons: bills of materials of real designs.
@@ -403,6 +482,15 @@ impl Cargo {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn gear_ids_round_trip() {
+        for g in Gear::ALL {
+            let item = Item::Gear(g);
+            assert_eq!(Item::parse(&item.id()), Some(item));
+        }
+        assert_eq!(Item::Gear(Gear::WristComputer).id(), "gear:wrist_computer");
+    }
+
     use super::*;
     use crate::matter::dig_time;
 
@@ -557,7 +645,8 @@ mod tests {
                         | Item::Weapon(_)
                         | Item::Ammo
                         | Item::Ration
-                        | Item::Flask => {}
+                        | Item::Flask
+                        | Item::Gear(_) => {}
                     }
                 }
             }

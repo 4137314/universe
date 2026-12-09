@@ -42,3 +42,17 @@ unlocks = { recipes = ["tool:hammer_drill"] }
 learn_by = [{ action = "craft", what = "block:20", xp = 3 }]
 xp = 6
 memory = "pumps"
+
+[[node]]
+# source: Encyclopaedia Britannica, "liquid crystal display"; "head-up display"
+id = "displays"
+domain = "electronics"
+title = "Displays"
+summary = "A display is a grid of tiny light valves or emitters switched by transistors; set in a helmet visor, it lays readings over what the eye sees."
+requires = ["semiconductors", "lenses"]
+unlocks = { recipes = ["gear:helmet_mk1"] }
+learn_by = [
+  { action = "craft", what = "block:8", xp = 1 },
+  { action = "dig", what = "terminal", xp = 2 },
+]
+xp = 6

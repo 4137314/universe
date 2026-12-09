@@ -13,3 +13,31 @@ learn_by = [
   { action = "dig", what = "quartz crystal", xp = 1 },
 ]
 xp = 6
+
+[[node]]
+# source: Hecht, Optics, 5th ed. (2016), ch. 5
+id = "lenses"
+domain = "optics"
+title = "Lenses"
+summary = "A curved glass surface bends light by refraction, focusing it to an image; ground and polished, two lenses make a magnifier or a telescope."
+requires = ["glassmaking"]
+unlocks = { recipes = [] }
+learn_by = [
+  { action = "craft", what = "block:7", xp = 2 },
+  { action = "dig", what = "quartz crystal", xp = 1 },
+]
+xp = 6
+
+[[node]]
+# source: Encyclopaedia Britannica, "spectroscopy"
+id = "spectroscopy"
+domain = "optics"
+title = "Spectroscopy"
+summary = "Every element emits and absorbs light at its own set of wavelengths; a prism or grating spreads light into a spectrum whose lines tell what a material is made of."
+requires = ["displays", "gas_discharge"]
+unlocks = { recipes = ["gear:helmet_mk2"] }
+learn_by = [
+  { action = "craft", what = "gear:helmet_mk1", xp = 2 },
+  { action = "dig", what = "neon tube", xp = 1 },
+]
+xp = 6
