@@ -157,6 +157,17 @@
             LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath (runtimeLibsFor pkgs);
           };
         };
+        # `nix develop .#art`: the default shell plus Blender, for the
+        # tools/blender add-on (a large download, so kept out of the default).
+        art = pkgs.mkShell {
+          nativeBuildInputs = [ pkgs.pkg-config ];
+          buildInputs = buildInputsFor pkgs;
+          packages = [
+            (toolchainFor pkgs)
+            pkgs.blender
+          ];
+          env.LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath (runtimeLibsFor pkgs);
+        };
       });
 
       checks = forEachSystem (

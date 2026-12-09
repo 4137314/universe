@@ -6847,6 +6847,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "universe-export"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "universe-core",
+ "universe-procgen",
+]
+
+[[package]]
 name = "universe-net"
 version = "0.1.0"
 dependencies = [

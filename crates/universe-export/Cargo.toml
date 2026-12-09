@@ -1,0 +1,17 @@
+[package]
+name = "universe-export"
+description = "Exports Universe's deterministic creatures, animations and terrain as glTF 2.0 for Blender"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+clap.workspace = true
+universe-core.workspace = true
+universe-procgen.workspace = true
+
+[lints]
+workspace = true

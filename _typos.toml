@@ -1,3 +1,4 @@
 [default.extend-words]
 LOD = "LOD" # level of detail
 iy = "iy"   # integer y coordinate
+OT = "OT"   # Blender operator class infix (IMPORT_OT_name)
