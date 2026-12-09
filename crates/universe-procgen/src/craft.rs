@@ -442,10 +442,23 @@ impl Cargo {
 
     /// Whether `recipe` can be made with `stations` at hand.
     pub fn check(&self, recipe: &Recipe, stations: &[Station]) -> Result<(), CraftError> {
-        if recipe.station != Station::Hand && !stations.contains(&recipe.station) {
-            return Err(CraftError::Station(recipe.station));
+        self.affords(recipe.station, &recipe.inputs, stations)
+    }
+
+    /// Whether `inputs` are carried and `station` is at hand.
+    ///
+    /// # Errors
+    /// The missing station or the first resource short.
+    pub fn affords(
+        &self,
+        station: Station,
+        inputs: &[(Resource, f32)],
+        stations: &[Station],
+    ) -> Result<(), CraftError> {
+        if station != Station::Hand && !stations.contains(&station) {
+            return Err(CraftError::Station(station));
         }
-        for &(r, kg) in &recipe.inputs {
+        for &(r, kg) in inputs {
             let short = kg - self.kg(r);
             if short > 1e-4 {
                 return Err(CraftError::Missing(r, short));
@@ -456,8 +469,23 @@ impl Cargo {
 
     /// Makes `recipe`, consuming its inputs.
     pub fn craft(&mut self, recipe: &Recipe, stations: &[Station]) -> Result<(), CraftError> {
-        self.check(recipe, stations)?;
-        for &(r, kg) in &recipe.inputs {
+        self.pay(recipe.station, &recipe.inputs, stations)?;
+        self.give(recipe.output, recipe.count);
+        Ok(())
+    }
+
+    /// Spends `inputs` at `station` (a repair, or a recipe's bill).
+    ///
+    /// # Errors
+    /// As [`Cargo::affords`]; nothing is spent then.
+    pub fn pay(
+        &mut self,
+        station: Station,
+        inputs: &[(Resource, f32)],
+        stations: &[Station],
+    ) -> Result<(), CraftError> {
+        self.affords(station, inputs, stations)?;
+        for &(r, kg) in inputs {
             let left = self.kg(r) - kg;
             if left > 1e-4 {
                 self.resources.insert(r, left);
@@ -465,7 +493,6 @@ impl Cargo {
                 self.resources.remove(&r);
             }
         }
-        self.give(recipe.output, recipe.count);
         Ok(())
     }
 

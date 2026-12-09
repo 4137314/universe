@@ -21,7 +21,7 @@ domain = "energy"
 title = "Plasma"
 summary = "Plasma is gas hot enough to be ionised. An electric arc squeezed through a narrow copper nozzle reaches over 20,000 °C and cuts any metal."
 requires = ["gas_discharge", "electric_motors"]
-unlocks = { recipes = ["tool:plasma_manipulator"] }
+unlocks = { recipes = ["tool:plasma_manipulator"], repairs = ["repair:nozzle"] }
 learn_by = [
   { action = "craft", what = "block:8", xp = 2 },
   { action = "craft", what = "tool:hammer_drill", xp = 1 },

@@ -7,7 +7,7 @@ domain = "biology"
 title = "Growing algae"
 summary = "Spirulina, a cyanobacterium, grows in warm alkaline water from light, carbon dioxide and dissolved nutrients; dried, it is roughly 60% protein, a compact survival food."
 requires = ["water_filtering"]
-unlocks = { recipes = ["ration"] }
+unlocks = { recipes = ["ration"], repairs = ["repair:life_support"] }
 learn_by = [
   { action = "dig", what = "moss mat", xp = 1 },
   { action = "craft", what = "flask", xp = 2 },

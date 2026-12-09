@@ -65,7 +65,7 @@ domain = "materials"
 title = "Machining"
 summary = "Machine tools cut metal with hardened edges under precise control; a rigid steel frame and an electric drive let a mill hold tolerances of hundredths of a millimetre."
 requires = ["iron_smelting", "electricity"]
-unlocks = { recipes = ["block:20"] }
+unlocks = { recipes = ["block:20"], repairs = ["repair:hull", "repair:tank"] }
 learn_by = [
   { action = "craft", what = "tool:pickaxe", xp = 2 },
   { action = "dig", what = "aluminium alloy", xp = 1 },

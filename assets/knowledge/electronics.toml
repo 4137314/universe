@@ -38,7 +38,7 @@ domain = "electronics"
 title = "Electric motors"
 summary = "A coil carrying current in a magnetic field feels a force; switching the current as it turns (a commutator) keeps it rotating, turning electrical power into motion."
 requires = ["machining"]
-unlocks = { recipes = ["tool:hammer_drill"] }
+unlocks = { recipes = ["tool:hammer_drill"], repairs = ["repair:reactor"] }
 learn_by = [{ action = "craft", what = "block:20", xp = 3 }]
 xp = 6
 memory = "pumps"

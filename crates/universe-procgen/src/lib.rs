@@ -30,3 +30,4 @@ pub mod society;
 pub mod sound;
 pub mod texture;
 pub mod voxel;
+pub mod wreck;

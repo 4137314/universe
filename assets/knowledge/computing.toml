@@ -7,7 +7,7 @@ domain = "computing"
 title = "Computing"
 summary = "A processor is millions of transistor switches running stored instructions; with memory and a battery it fits on a wrist, and it can read stored data back."
 requires = ["semiconductors"]
-unlocks = { recipes = ["gear:wrist_computer"] }
+unlocks = { recipes = ["gear:wrist_computer"], repairs = ["repair:avionics"] }
 learn_by = [
   { action = "craft", what = "block:20", xp = 1 },
   { action = "dig", what = "data drive", xp = 2 },

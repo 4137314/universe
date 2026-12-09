@@ -267,6 +267,16 @@ impl Mind {
                 .any(|n| self.knows(&n.id) && n.unlocks.recipes.iter().any(|r| r == recipe_id))
     }
 
+    /// Whether some known node unlocks the ship repair `repair_id`.
+    #[must_use]
+    pub fn can_repair(&self, graph: &Graph, repair_id: &str) -> bool {
+        self.legacy
+            || graph
+                .nodes()
+                .iter()
+                .any(|n| self.knows(&n.id) && n.unlocks.repairs.iter().any(|r| r == repair_id))
+    }
+
     /// Whether every prerequisite of `id` is known.
     #[must_use]
     pub fn learnable(&self, graph: &Graph, id: &str) -> bool {
