@@ -8,7 +8,7 @@ use universe_render::{InWorld, WorldReady};
 use universe_render::{WorldCamera, WorldGen};
 
 use crate::character::{
-    BodyState, OneShot, OneShots, Survivor, SurvivorAssets, lod_for, spawn_survivor,
+    BodyState, FullLayer, OneShot, OneShots, Survivor, SurvivorAssets, lod_for, spawn_survivor,
 };
 use crate::inventory::Inventory;
 use crate::keymap::{Action, Keymap};
@@ -47,9 +47,11 @@ impl Plugin for AvatarPlugin {
 
 fn spawn(mut commands: Commands, assets: Res<SurvivorAssets>, settings: Res<Settings>) {
     let me = spawn_survivor(&mut commands, &assets, lod_for(settings.quality, 0.0));
-    commands
-        .entity(me)
-        .insert((Avatar, Transform::from_scale(Vec3::splat(SURVIVOR_SCALE))));
+    commands.entity(me).insert((
+        Avatar,
+        FullLayer,
+        Transform::from_scale(Vec3::splat(SURVIVOR_SCALE)),
+    ));
 }
 
 /// In first person the body stands this far (m) behind the camera, so the

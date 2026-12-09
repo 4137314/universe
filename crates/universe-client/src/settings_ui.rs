@@ -13,7 +13,7 @@ use universe_render::{Quality, WorldCamera};
 
 use crate::console::{Action, Console, Entry, Key, Mode, Value};
 use crate::keymap::{self, Keymap};
-use crate::settings::Settings;
+use crate::settings::{AcrobaticCamera, Settings};
 
 /// Present while the console is open; gameplay input pauses.
 #[derive(Resource, Debug)]
@@ -43,6 +43,12 @@ struct Line(usize);
 struct StatusLine;
 
 const QUALITY: &[&str] = &["low", "medium", "high", "ultra"];
+const ACROBATIC: &[&str] = &["full", "reduced", "off"];
+const ACROBATIC_MODES: [AcrobaticCamera; 3] = [
+    AcrobaticCamera::Full,
+    AcrobaticCamera::Reduced,
+    AcrobaticCamera::Off,
+];
 const PRESETS: [Quality; 4] = [Quality::Low, Quality::Medium, Quality::High, Quality::Ultra];
 const CYAN: Color = Color::srgb(0.3, 1.0, 1.0);
 const MAGENTA: Color = Color::srgb(1.0, 0.3, 0.85);
@@ -113,6 +119,17 @@ fn entries(s: &Settings, quality: Quality) -> Vec<Entry> {
             help: "frame-time overlay (F3)",
             value: Value::Bool(s.perf),
         },
+        Entry {
+            key: "acrobatic camera",
+            help: "first-person view turning with flips and rolls",
+            value: Value::Choice {
+                index: ACROBATIC_MODES
+                    .iter()
+                    .position(|&m| m == s.acrobatic_camera)
+                    .unwrap_or(0),
+                options: ACROBATIC,
+            },
+        },
     ]
 }
 
@@ -127,6 +144,9 @@ fn store(console: &Console, s: &mut Settings, quality: &mut Quality) {
             ("vsync", Value::Bool(b)) => s.vsync = *b,
             ("fullscreen", Value::Bool(b)) => s.fullscreen = *b,
             ("perf", Value::Bool(b)) => s.perf = *b,
+            ("acrobatic camera", Value::Choice { index, .. }) => {
+                s.acrobatic_camera = ACROBATIC_MODES[*index];
+            }
             _ => {}
         }
     }

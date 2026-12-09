@@ -119,6 +119,31 @@ pub struct Settings {
     pub perf: bool,
     /// Rebound controls, `action = "key"` (see `keymap`); unset ones keep defaults.
     pub keys: std::collections::BTreeMap<String, String>,
+    /// How much the first-person camera turns with rolls and flips.
+    pub acrobatic_camera: AcrobaticCamera,
+}
+
+/// How much the first-person camera follows the body through rolls and
+/// flips: all the way, a little (less motion sickness), or not at all.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AcrobaticCamera {
+    #[default]
+    Full,
+    Reduced,
+    Off,
+}
+
+impl AcrobaticCamera {
+    /// Fraction of the body's turn the camera follows.
+    #[must_use]
+    pub fn scale(self) -> f32 {
+        match self {
+            AcrobaticCamera::Full => 1.0,
+            AcrobaticCamera::Reduced => 0.35,
+            AcrobaticCamera::Off => 0.0,
+        }
+    }
 }
 
 impl Default for Settings {
@@ -136,6 +161,7 @@ impl Default for Settings {
             volume: 0.7,
             perf: false,
             keys: std::collections::BTreeMap::new(),
+            acrobatic_camera: AcrobaticCamera::default(),
         }
     }
 }

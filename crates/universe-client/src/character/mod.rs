@@ -3,10 +3,12 @@
 
 pub mod clips;
 pub mod ik;
+pub mod inertia;
 pub mod rig;
+pub mod spring;
 
 pub use clips::{BodyState, OneShot};
-pub use rig::{OneShots, Survivor, SurvivorAssets, SurvivorPlugin, spawn_survivor};
+pub use rig::{FullLayer, OneShots, Survivor, SurvivorAssets, SurvivorPlugin, spawn_survivor};
 
 use universe_render::Quality;
 

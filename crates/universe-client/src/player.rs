@@ -367,13 +367,24 @@ const SLIDE_FOV: f32 = 10.0;
 
 /// Camera feel on top of the simulated body: head bob, a wider view at
 /// speed, and recoil eased into the aim.
+/// Camera dip per m/s of landing speed, m/s of spring velocity.
+const LANDING_DIP: f32 = 0.12;
+/// The hardest landing dip, m/s.
+const MAX_DIP: f32 = 1.5;
+/// How fast the dip recovers, 1/s.
+const DIP_STIFFNESS: f32 = 14.0;
+
 fn camera_feel(
     time: Res<Time>,
     settings: Res<Settings>,
     third: Res<crate::avatar::ThirdPerson>,
     mut recoil: ResMut<Recoil>,
     mut camera: Single<(&mut Player, &mut Transform, &mut Projection)>,
-    mut walked: Local<(f32, f32, f32)>,
+    (mut walked, mut dip): (
+        Local<(f32, f32, f32)>,
+        Local<crate::character::spring::Spring>,
+    ),
+    moves: Res<crate::moves::Moves>,
 ) {
     let dt = time.delta_secs().min(MAX_DT);
     let (player, transform, projection) = &mut *camera;
@@ -407,8 +418,24 @@ fn camera_feel(
         return;
     }
     let (bob, roll) = head_bob(*distance, *pace);
-    transform.translation.y += bob;
+    // A landing pushes the view down; a critically damped spring brings it
+    // back without a wobble.
+    if let Some(speed) = moves.landed {
+        dip.vel -= (speed * LANDING_DIP).min(MAX_DIP);
+    }
+    dip.step(0.0, DIP_STIFFNESS, dt);
+    transform.translation.y += bob + dip.pos;
     transform.rotation *= Quat::from_rotation_z(roll);
+    // Flips and rolls turn the view with the body (comfort setting).
+    if let Some((m, elapsed)) = moves.state.current {
+        let spec = universe_procgen::moves::MoveTable::embedded().get(m);
+        if spec.camera_roll != [0.0, 0.0] {
+            let [turn, side] =
+                crate::moves::camera_roll(spec, elapsed, settings.acrobatic_camera.scale());
+            // Forward turns pitch the view down; rightward ones roll it clockwise.
+            transform.rotation *= Quat::from_rotation_x(-turn) * Quat::from_rotation_z(-side);
+        }
+    }
 }
 
 /// Advances a slide: starts one when crouching mid-sprint on the ground,

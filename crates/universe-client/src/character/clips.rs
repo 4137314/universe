@@ -414,6 +414,52 @@ pub fn restart(before: Shown, now: Shown) -> bool {
         && (before.clip != now.clip || before.started != now.started)
 }
 
+/// Clips that move only the arms, chest and head when played over running
+/// legs.
+pub const UPPER: [Clip; 5] = [
+    Clip::Fire,
+    Clip::Reload,
+    Clip::Holster,
+    Clip::Draw,
+    Clip::Melee,
+];
+
+/// Below this ground speed (m/s) an upper-body clip takes the whole body.
+const LAYER_SPEED: f32 = 0.5;
+
+/// Target weights for a `base` clip with `shown` playing over it, at
+/// `speed`: `(full, split)`. Full weights drive whole-body clips; split
+/// ones drive masked copies, the legs of locomotion under an upper-body
+/// clip while moving.
+#[must_use]
+pub fn layered(
+    base: Clip,
+    shown: Clip,
+    speed: f32,
+) -> ([f32; Clip::ALL.len()], [f32; Clip::ALL.len()]) {
+    const LEGS: [Clip; 4] = [Clip::Idle, Clip::Walk, Clip::Run, Clip::Sprint];
+    let (mut full, mut split) = ([0.0; Clip::ALL.len()], [0.0; Clip::ALL.len()]);
+    let walking = LEGS.contains(&base) || base == Clip::CrouchWalk;
+    let legs = |out: &mut [f32; Clip::ALL.len()]| {
+        if base == Clip::CrouchWalk {
+            out[base.index()] = 1.0;
+        } else {
+            for (clip, w) in LEGS.iter().zip(locomotion_weights(speed)) {
+                out[clip.index()] = w;
+            }
+        }
+    };
+    if shown == base && walking {
+        legs(&mut full);
+    } else if shown != base && walking && speed >= LAYER_SPEED && UPPER.contains(&shown) {
+        legs(&mut split);
+        split[shown.index()] = 1.0;
+    } else {
+        full[shown.index()] = 1.0;
+    }
+    (full, split)
+}
+
 /// Target weights with every clip the asset lacks (`has` is false) moved
 /// onto its stand-in, else idle, so a missing clip never shows a T-pose.
 #[must_use]
@@ -436,6 +482,29 @@ pub fn fallback(
 mod tests {
     use super::*;
     use universe_procgen::moves::{MoveId, MoveTable};
+
+    #[test]
+    fn upper_layer_keeps_legs_running() {
+        let (full, split) = layered(Clip::Run, Clip::Reload, 4.0);
+        assert!(full.iter().all(|w| *w == 0.0), "{full:?}");
+        assert!((split[Clip::Reload.index()] - 1.0).abs() < 1e-6);
+        let legs: f32 = [Clip::Idle, Clip::Walk, Clip::Run, Clip::Sprint]
+            .iter()
+            .map(|c| split[c.index()])
+            .sum();
+        assert!((legs - 1.0).abs() < 1e-5, "legs sum {legs}");
+        assert!(split[Clip::Run.index()] > 0.0);
+    }
+
+    #[test]
+    fn standing_or_whole_body_moves_use_the_full_clip() {
+        let (full, split) = layered(Clip::Idle, Clip::Reload, 0.0);
+        assert!((full[Clip::Reload.index()] - 1.0).abs() < 1e-6);
+        assert!(split.iter().all(|w| *w == 0.0));
+        let (full, split) = layered(Clip::Run, Clip::Roll, 4.0);
+        assert!((full[Clip::Roll.index()] - 1.0).abs() < 1e-6);
+        assert!(split.iter().all(|w| *w == 0.0));
+    }
 
     #[test]
     fn moves_select_their_clip() {

@@ -184,6 +184,16 @@ fn apply(player: &mut Player, fx: &Effects) {
     player.slide = None;
 }
 
+/// The first-person camera's [pitch, roll] (radians) `elapsed` seconds into
+/// a move: its turns eased in and out, times the comfort `scale`.
+#[must_use]
+pub fn camera_roll(spec: &universe_procgen::moves::MoveSpec, elapsed: f32, scale: f32) -> [f32; 2] {
+    let t = (elapsed / spec.duration.max(1e-4)).clamp(0.0, 1.0);
+    let eased = t * t * (3.0 - 2.0 * t);
+    let k = std::f32::consts::TAU * eased * scale;
+    [spec.camera_roll[0] * k, spec.camera_roll[1] * k]
+}
+
 /// Plugs the moves into the player's frame.
 #[derive(Debug, Default)]
 pub struct MovesPlugin;
@@ -191,5 +201,33 @@ pub struct MovesPlugin;
 impl Plugin for MovesPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Moves>();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::settings::AcrobaticCamera;
+
+    #[test]
+    fn camera_roll_completes_a_turn() {
+        let spec = MoveTable::embedded().get(MoveId::FlipBack);
+        let tau = std::f32::consts::TAU;
+        let end = camera_roll(spec, spec.duration, AcrobaticCamera::Full.scale());
+        assert!((end[0] + tau).abs() < 1e-4, "{end:?}");
+        assert!(camera_roll(spec, 0.0, 1.0)[0].abs() < 1e-6);
+        let mid = camera_roll(spec, spec.duration / 2.0, 1.0)[0];
+        assert!((mid + tau / 2.0).abs() < 1e-3, "eased, symmetric: {mid}");
+        let side = MoveTable::embedded().get(MoveId::FlipRight);
+        assert!((camera_roll(side, side.duration, 1.0)[1] - tau).abs() < 1e-4);
+    }
+
+    #[test]
+    fn reduced_setting_scales() {
+        let spec = MoveTable::embedded().get(MoveId::FlipFront);
+        let full = camera_roll(spec, spec.duration, AcrobaticCamera::Full.scale())[0];
+        let less = camera_roll(spec, spec.duration, AcrobaticCamera::Reduced.scale())[0];
+        assert!((less - full * 0.35).abs() < 1e-4);
+        assert!(camera_roll(spec, spec.duration, AcrobaticCamera::Off.scale())[0].abs() < 1e-6);
     }
 }
