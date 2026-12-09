@@ -27,7 +27,7 @@ const WALK: f32 = 4.5;
 const SPRINT: f32 = 8.0;
 const JUMP: f32 = 8.0;
 /// Highest ledge walked up without jumping.
-const STEP: f32 = 1.05;
+pub const STEP: f32 = 1.05;
 /// How fast the camera catches up with the body after a step (per second).
 const EYE_FOLLOW: f32 = 18.0;
 /// Debug noclip speed (sprint multiplies it by 4).

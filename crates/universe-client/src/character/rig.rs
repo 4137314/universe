@@ -15,7 +15,8 @@ use bevy::app::AnimationSystems;
 use bevy::transform::TransformSystems;
 
 use super::clips::{
-    ANCHORS, BONES, BodyState, Clip, Layer, OneShot, fallback, playback_rate, select,
+    ANCHORS, BONES, BodyState, Clip, Layer, OneShot, Shown, fallback, playback_rate, restart,
+    select,
 };
 use super::ik::{Skeleton, ik};
 
@@ -58,6 +59,9 @@ pub struct Survivor {
     pub look_pitch: f32,
     /// Turning speed (rad/s, left positive), for leaning into turns.
     pub yaw_rate: f32,
+    /// Smoothed foot corrections (left, right), m; kept by the IK.
+    pub feet: [f32; 2],
+    shown: Shown,
     /// First person: the head and crests shrink away so the camera, which
     /// sits in the head, sees the body and not the inside of the skull.
     pub headless: bool,
@@ -83,6 +87,8 @@ impl Survivor {
             look_pitch: 0.0,
             yaw_rate: 0.0,
             headless: false,
+            feet: [0.0; 2],
+            shown: Shown::default(),
             weights,
             phase: 0.0,
             player: None,
@@ -281,8 +287,13 @@ fn drive(
         let Some(mut player) = survivor.player.and_then(|p| players.get_mut(p).ok()) else {
             continue;
         };
+        let now = Shown {
+            clip: Some(survivor.layer.current(select(&survivor.state))),
+            started: survivor.layer.started(),
+        };
+        let replay = restart(survivor.shown, now).then_some(now.clip).flatten();
+        survivor.shown = now;
         let target = fallback(targets(&survivor), |c| assets.nodes.contains_key(&c));
-        let before = survivor.weights;
         // Moving each weight a fraction k toward a partition keeps the sum at 1.
         for (w, t) in survivor.weights.iter_mut().zip(target) {
             *w += (t - *w) * k;
@@ -315,9 +326,8 @@ fn drive(
                 }
                 continue;
             }
-            let fresh = !player.is_playing_animation(node) || before[clip.index()] < 1e-3;
             let anim = player.play(node);
-            if fresh && !clip.looping() {
+            if replay == Some(clip) {
                 anim.replay();
             }
             anim.set_weight(w);

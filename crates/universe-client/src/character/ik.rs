@@ -11,6 +11,8 @@ use super::rig::Survivor;
 
 /// The deepest a foot reaches below, or the pelvis drops to, m.
 const REACH: f32 = 0.35;
+/// Time constant of foot and pelvis corrections, s.
+const SETTLE: f32 = 0.08;
 /// The steepest the upper body follows the camera, rad.
 const AIM_LIMIT: f32 = 1.2;
 
@@ -58,16 +60,27 @@ pub fn two_bone(root: Vec3, mid: Vec3, end: Vec3, target: Vec3, pole: Vec3) -> (
     (upper, lower)
 }
 
-/// How far (m) to move a foot so it meets the ground: positive up,
-/// clamped to `±max`.
+/// How far (m) to move a foot so it meets the ground: positive up; ground
+/// further than `max` away (a ledge, a cell the foot is crossing onto) is
+/// not ground to reach for, so the foot keeps its animated height.
 #[must_use]
 pub fn foot_offset(ground_y_under_foot: f32, anim_foot_y: f32, max: f32) -> f32 {
     let d = ground_y_under_foot - anim_foot_y;
-    if d.is_finite() {
-        d.clamp(-max, max)
+    if d.is_finite() && d.abs() <= max {
+        d
     } else {
         0.0
     }
+}
+
+/// Moves `current` toward `target` with time constant `tau` (s), the same
+/// at any frame rate, so foot and pelvis corrections glide instead of pop.
+#[must_use]
+pub fn settle(current: f32, target: f32, dt: f32, tau: f32) -> f32 {
+    if tau <= 0.0 || !dt.is_finite() {
+        return target;
+    }
+    target + (current - target) * (-dt.max(0.0) / tau).exp()
 }
 
 /// How a look pitch splits across `spine_02`, `spine_03` and `head`.
@@ -124,49 +137,57 @@ fn set_world_rotation(bone: Entity, parent: Quat, rotation: Quat, tfs: &mut Quer
     }
 }
 
+/// Head hidden in first person, the chest following the camera's pitch,
+/// the spine leaning into turns.
+fn upper_body(
+    survivor: &Survivor,
+    bones: &HashMap<&'static str, Entity>,
+    facing: Quat,
+    tfs: &mut Query<&mut Transform>,
+    parents: &Query<&ChildOf>,
+) {
+    let bone = |n: &str| bones.get(n).copied();
+    if survivor.headless {
+        // Clips key scale too, so this is redone after them every frame.
+        for name in ["head", "crest_l", "crest_r"] {
+            if let Some(mut t) = bone(name).and_then(|e| tfs.get_mut(e).ok()) {
+                t.scale = Vec3::ZERO;
+            }
+        }
+    }
+    let (right, forward) = (facing * Vec3::X, facing * Vec3::NEG_Z);
+    let (a, b, c) = aim_split(survivor.look_pitch.clamp(-AIM_LIMIT, AIM_LIMIT));
+    for (name, angle) in [("spine_02", a), ("spine_03", b), ("head", c)] {
+        if let Some(e) = bone(name) {
+            turn(e, right, angle, tfs, parents);
+        }
+    }
+    if let Some(e) = bone("spine_01") {
+        // Positive yaw rate turns left; leaning left rolls about -forward.
+        let angle = -lean(survivor.yaw_rate, survivor.state.speed);
+        turn(e, forward, angle, tfs, parents);
+    }
+}
+
 /// After the clips: the upper body follows the camera's pitch and leans
 /// into turns; on the ground, the pelvis drops and the legs bend so both
 /// feet meet the voxels under them.
 pub fn ik(
+    time: Res<Time>,
     world: Res<WorldGen>,
-    survivors: Query<(Entity, &Survivor, &Skeleton)>,
+    mut survivors: Query<(Entity, &mut Survivor, &Skeleton)>,
     mut tfs: Query<&mut Transform>,
     parents: Query<&ChildOf>,
 ) {
-    for (root, survivor, Skeleton(bones)) in &survivors {
+    let dt = time.delta_secs();
+    for (root, mut survivor, Skeleton(bones)) in &mut survivors {
         let bone = |n: &str| bones.get(n).copied();
-        if survivor.headless {
-            // Clips key scale too, so this is redone after them every frame.
-            for name in ["head", "crest_l", "crest_r"] {
-                if let Some(mut t) = bone(name).and_then(|e| tfs.get_mut(e).ok()) {
-                    t.scale = Vec3::ZERO;
-                }
-            }
-        }
         let body = world_of(root, &tfs, &parents);
-        let (right, forward) = (body.rotation * Vec3::X, body.rotation * Vec3::NEG_Z);
+        upper_body(&survivor, bones, body.rotation, &mut tfs, &parents);
+        let forward = body.rotation * Vec3::NEG_Z;
 
-        let (a, b, c) = aim_split(survivor.look_pitch.clamp(-AIM_LIMIT, AIM_LIMIT));
-        for (name, angle) in [("spine_02", a), ("spine_03", b), ("head", c)] {
-            if let Some(e) = bone(name) {
-                turn(e, right, angle, &mut tfs, &parents);
-            }
-        }
-        if let Some(e) = bone("spine_01") {
-            // Positive yaw rate turns left; leaning left rolls about -forward.
-            turn(
-                e,
-                forward,
-                -lean(survivor.yaw_rate, survivor.state.speed),
-                &mut tfs,
-                &parents,
-            );
-        }
-
-        let s = &survivor.state;
-        if !s.grounded || s.climbing || s.mantling || s.sliding || s.dead {
-            continue;
-        }
+        let s = survivor.state;
+        let planted = s.grounded && !s.climbing && !s.mantling && !s.sliding && !s.dead;
         let Some(pelvis) = bone("pelvis") else {
             continue;
         };
@@ -195,10 +216,21 @@ pub fn ik(
                 4,
                 |x, y, z| world.voxel(x, y, z).is_solid(),
             );
-            let off = ground.map_or(0.0, |g| foot_offset(g as f32, floor, REACH));
-            legs.push((thigh, shin, ankle, off, world_of(ankle, &tfs, &parents)));
+            let target = match ground {
+                Some(g) if planted => foot_offset(g as f32, floor, REACH),
+                _ => 0.0,
+            };
+            let i = usize::from(side == "r");
+            survivor.feet[i] = settle(survivor.feet[i], target, dt, SETTLE);
+            legs.push((
+                thigh,
+                shin,
+                ankle,
+                survivor.feet[i],
+                world_of(ankle, &tfs, &parents),
+            ));
         }
-        if legs.iter().all(|l| l.3.abs() < 0.01) {
+        if legs.iter().all(|l| l.3.abs() < 0.005) {
             continue;
         }
         let drop = legs.iter().map(|l| -l.3).fold(0.0_f32, f32::max).min(REACH);
@@ -309,12 +341,33 @@ mod tests {
     }
 
     #[test]
-    fn foot_offset_clamps() {
+    fn foot_offset_reaches_only_nearby_ground() {
         assert!((foot_offset(0.2, 0.0, 0.35) - 0.2).abs() < 1e-6);
         assert!((foot_offset(-0.1, 0.0, 0.35) + 0.1).abs() < 1e-6);
-        assert!((foot_offset(2.0, 0.0, 0.35) - 0.35).abs() < 1e-6);
-        assert!((foot_offset(-2.0, 0.0, 0.35) + 0.35).abs() < 1e-6);
+        assert!(
+            foot_offset(1.0, 0.0, 0.35).abs() < 1e-6,
+            "a wall step is not ground"
+        );
+        assert!(
+            foot_offset(-1.0, 0.0, 0.35).abs() < 1e-6,
+            "a ledge drop is not ground"
+        );
         assert!(foot_offset(f32::NAN, 0.0, 0.35).abs() < 1e-6);
+    }
+
+    #[test]
+    fn corrections_settle_smoothly_at_any_frame_rate() {
+        let one = settle(0.0, 1.0, 0.1, 0.1);
+        assert!(one > 0.5 && one < 0.7, "{one}");
+        let mut many = 0.0;
+        for _ in 0..10 {
+            many = settle(many, 1.0, 0.01, 0.1);
+        }
+        assert!(
+            (many - one).abs() < 1e-4,
+            "same after 10 small steps: {many} vs {one}"
+        );
+        assert!((settle(0.3, 0.3, 0.016, 0.1) - 0.3).abs() < 1e-6);
     }
 
     #[test]

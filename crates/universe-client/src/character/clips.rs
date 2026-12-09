@@ -261,12 +261,15 @@ impl OneShot {
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Layer {
     shot: Option<(OneShot, f32)>,
+    /// Bumped by every `play`, so a one-shot fired again restarts.
+    started: u32,
 }
 
 impl Layer {
     /// Starts `shot`, lasting `duration` seconds (restarts a running one).
     pub fn play(&mut self, shot: OneShot, duration: f32) {
         self.shot = Some((shot, duration.max(0.0)));
+        self.started = self.started.wrapping_add(1);
     }
 
     pub fn tick(&mut self, dt: f32) {
@@ -275,6 +278,12 @@ impl Layer {
             // A tolerance so float steps that add up to the duration end it.
             self.shot = (left > 1e-4).then_some((shot, left));
         }
+    }
+
+    /// How many one-shots have been started.
+    #[must_use]
+    pub fn started(self) -> u32 {
+        self.started
     }
 
     /// The running one-shot, if any.
@@ -288,6 +297,21 @@ impl Layer {
     pub fn current(self, base: Clip) -> Clip {
         self.shot.map_or(base, |(s, _)| s.clip())
     }
+}
+
+/// What the driver saw last frame: the clip shown and the layer's count.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Shown {
+    pub clip: Option<Clip>,
+    pub started: u32,
+}
+
+/// Whether the clip shown now must play from its first frame: a clip that
+/// plays once, newly shown or fired again.
+#[must_use]
+pub fn restart(before: Shown, now: Shown) -> bool {
+    now.clip.is_some_and(|c| !c.looping())
+        && (before.clip != now.clip || before.started != now.started)
 }
 
 /// Target weights with every clip the asset lacks (`has` is false) moved
@@ -430,6 +454,45 @@ mod tests {
         );
         layer.tick(1.0);
         assert_eq!(layer.current(Clip::Run), Clip::Run);
+    }
+
+    #[test]
+    fn refiring_a_one_shot_restarts_it() {
+        let mut layer = Layer::default();
+        layer.play(OneShot::Fire, 0.15);
+        let first = Shown {
+            clip: Some(layer.current(Clip::Walk)),
+            started: layer.started(),
+        };
+        assert!(
+            restart(Shown::default(), first),
+            "a new one-shot starts at frame 0"
+        );
+        layer.tick(0.05);
+        let same = Shown {
+            clip: Some(layer.current(Clip::Walk)),
+            started: layer.started(),
+        };
+        assert!(!restart(first, same), "not every frame");
+        layer.play(OneShot::Fire, 0.15);
+        let again = Shown {
+            clip: Some(layer.current(Clip::Walk)),
+            started: layer.started(),
+        };
+        assert!(restart(same, again), "the next shot of an automatic weapon");
+        let walk = Shown {
+            clip: Some(Clip::Walk),
+            started: 0,
+        };
+        let jump = Shown {
+            clip: Some(Clip::Jump),
+            started: 0,
+        };
+        assert!(
+            restart(walk, jump),
+            "a base clip that plays once, newly shown"
+        );
+        assert!(!restart(jump, walk), "looping clips keep their phase");
     }
 
     #[test]

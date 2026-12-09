@@ -79,6 +79,13 @@ pub fn landing(impact: f32) -> Option<OneShot> {
     }
 }
 
+/// Turning speed (rad/s, left positive) between two yaws, whatever number
+/// of whole turns separates them.
+#[must_use]
+pub fn turn_rate(before: f32, now: f32, dt: f32) -> f32 {
+    wrap(now - before) / dt.max(1e-4)
+}
+
 /// Wraps an angle difference into `(-pi, pi]`.
 fn wrap(a: f32) -> f32 {
     let t = std::f32::consts::TAU;
@@ -119,7 +126,7 @@ fn animate(
         dead: vitals.dead(),
     };
     avatar.look_pitch = player.pitch;
-    avatar.yaw_rate = wrap(player.yaw - yaw) / dt;
+    avatar.yaw_rate = turn_rate(yaw, player.yaw, dt);
     avatar.headless = !third.0;
     if let Some(shot) = landing(-vy).filter(|_| body.grounded && !grounded) {
         avatar.trigger(&assets, shot);
@@ -192,6 +199,17 @@ mod tests {
         assert_eq!(landing(2.0), None);
         assert_eq!(landing(6.0), Some(OneShot::LandSoft));
         assert_eq!(landing(12.0), Some(OneShot::LandHard));
+    }
+
+    #[test]
+    fn turn_rate_ignores_whole_turns() {
+        let tau = std::f32::consts::TAU;
+        assert!((turn_rate(0.0, 0.1, 0.1) - 1.0).abs() < 1e-4);
+        assert!(
+            (turn_rate(0.0, 3.0 * tau + 0.1, 0.1) - 1.0).abs() < 1e-3,
+            "a peer that spun"
+        );
+        assert!((turn_rate(-5.0 * tau, -5.0 * tau - 0.2, 0.1) + 2.0).abs() < 1e-3);
     }
 
     #[test]

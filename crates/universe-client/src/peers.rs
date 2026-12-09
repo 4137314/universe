@@ -113,6 +113,21 @@ mod tests {
     };
 
     #[test]
+    fn packet_velocity_is_steady_and_ignores_steps() {
+        let v = packet_velocity([0.0, 10.0, 0.0], [0.16, 10.0, 0.0], 0.1, 1.05);
+        assert!((v[0] - 1.6).abs() < 1e-4 && v[1].abs() < 1e-6, "{v:?}");
+        let up = packet_velocity([0.0, 10.0, 0.0], [0.1, 11.0, 0.0], 0.1, 1.05);
+        assert!(up[1].abs() < 1e-6, "a step up is not a jump: {up:?}");
+        let fall = packet_velocity([0.0, 10.0, 0.0], [0.0, 8.0, 0.0], 0.1, 1.05);
+        assert!((fall[1] + 20.0).abs() < 1e-3, "{fall:?}");
+        let still = packet_velocity([0.0; 3], [5.0; 3], 0.0, 1.05);
+        assert!(
+            still.iter().all(|c| c.abs() < f32::EPSILON),
+            "no time, no speed"
+        );
+    }
+
+    #[test]
     fn poses_go_out_at_ten_hertz_and_only_when_they_change() {
         assert!(should_send(None, HERE, 0.0), "the first pose always goes");
         assert!(!should_send(Some(HERE), HERE, 0.5), "still: wait");
@@ -174,6 +189,20 @@ mod tests {
     }
 }
 
+/// A remote's velocity from two pose packets `elapsed` seconds apart. A
+/// vertical move of at most `step` is a stair step, not a jump or a fall.
+#[must_use]
+pub fn packet_velocity(before: [f32; 3], after: [f32; 3], elapsed: f32, step: f32) -> [f32; 3] {
+    if elapsed <= 0.0 || !elapsed.is_finite() {
+        return [0.0; 3];
+    }
+    let mut d: [f32; 3] = std::array::from_fn(|a| after[a] - before[a]);
+    if d[1].abs() <= step {
+        d[1] = 0.0;
+    }
+    d.map(|c| c / elapsed)
+}
+
 pub use systems::PeersPlugin;
 
 mod systems {
@@ -184,12 +213,12 @@ mod systems {
     use universe_procgen::voxel::Voxel;
     use universe_render::{DirtyChunks, InWorld, WorldCamera, WorldGen};
 
-    use super::{EditBudget, MAX_PEERS, STALE, Sent, evict, glide, should_send};
-    use crate::avatar::SURVIVOR_SCALE;
+    use super::{EditBudget, MAX_PEERS, STALE, Sent, evict, glide, packet_velocity, should_send};
+    use crate::avatar::{SURVIVOR_SCALE, turn_rate};
     use crate::character::{BodyState, Survivor, SurvivorAssets, lod_for, spawn_survivor};
     use crate::dialogue::News;
     use crate::network::{Inbox, Network, Outbox};
-    use crate::player::{Player, PlayerMove};
+    use crate::player::{Player, PlayerMove, STEP};
     use crate::settings::Settings;
 
     /// Vertical speed (m/s) above which a remote counts as airborne.
@@ -201,6 +230,8 @@ mod systems {
         target: Vec3,
         yaw: f32,
         pitch: f32,
+        /// Smoothed velocity from consecutive pose packets, m/s.
+        vel: Vec3,
         silent: f32,
         budget: EditBudget,
     }
@@ -286,6 +317,9 @@ mod systems {
                     let target = Vec3::new(pos[0] as f32, pos[1] as f32, pos[2] as f32);
                     if let Some(mut r) = remotes.0.get(peer).and_then(|&e| avatars.get_mut(e).ok())
                     {
+                        let est =
+                            packet_velocity(r.target.to_array(), target.to_array(), r.silent, STEP);
+                        r.vel = r.vel.lerp(Vec3::from_array(est), 0.5);
                         r.target = target;
                         r.yaw = *yaw;
                         r.pitch = *pitch;
@@ -317,6 +351,7 @@ mod systems {
                             target,
                             yaw: *yaw,
                             pitch: *pitch,
+                            vel: Vec3::ZERO,
                             silent: 0.0,
                             budget: EditBudget::default(),
                         },
@@ -372,9 +407,13 @@ mod systems {
             let before = transform.translation;
             transform.translation =
                 Vec3::from_array(glide(before.to_array(), r.target.to_array(), dt));
-            let turned = r.yaw - transform.rotation.to_euler(EulerRot::YXZ).0;
+            let yaw_rate = turn_rate(transform.rotation.to_euler(EulerRot::YXZ).0, r.yaw, dt);
             transform.rotation = Quat::from_rotation_y(r.yaw);
-            let vel = (transform.translation - before) / dt.max(1e-4);
+            // Arrived and no newer packet: the peer has stopped.
+            if transform.translation.distance(r.target) < 0.02 {
+                r.vel = r.vel.lerp(Vec3::ZERO, (6.0 * dt).min(1.0));
+            }
+            let vel = r.vel;
             survivor.state = BodyState {
                 speed: vel.xz().length(),
                 grounded: vel.y.abs() < AIRBORNE,
@@ -382,7 +421,7 @@ mod systems {
                 ..BodyState::default()
             };
             survivor.look_pitch = r.pitch;
-            survivor.yaw_rate = turned / dt.max(1e-4);
+            survivor.yaw_rate = yaw_rate;
             survivor.lod = lod_for(
                 settings.quality,
                 camera.translation.distance(transform.translation),
