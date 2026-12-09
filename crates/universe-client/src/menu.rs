@@ -155,6 +155,10 @@ mod tests {
             inventory: crate::inventory::SavedInventory::default(),
             lexicon: Vec::new(),
             society: None,
+            possessions: crate::ships::Possessions::default(),
+            system: None,
+            arrival: false,
+            credits_in: None,
         }
     }
 

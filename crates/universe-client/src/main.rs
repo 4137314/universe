@@ -23,6 +23,7 @@ mod save;
 mod session;
 mod settings;
 mod settings_ui;
+mod ships;
 mod vitals;
 
 use bevy::diagnostic::FrameTimeDiagnosticsPlugin;
@@ -97,6 +98,7 @@ fn main() -> AppExit {
         combat::CombatPlugin,
         audio::AudioPlugin,
         needs::NeedsPlugin,
+        ships::ShipsPlugin,
         menu::screen::MenuPlugin,
         network::NetworkPlugin::new(&settings),
         settings_ui::SettingsUiPlugin {

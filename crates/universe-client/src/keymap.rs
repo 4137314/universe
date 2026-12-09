@@ -21,6 +21,7 @@ pub enum Action {
     Sprint,
     Descend,
     Talk,
+    Board,
     ThirdPerson,
     Noclip,
     Help,
@@ -33,7 +34,7 @@ pub enum Action {
 }
 
 impl Action {
-    pub const ALL: [Action; 17] = [
+    pub const ALL: [Action; 18] = [
         Action::Forward,
         Action::Back,
         Action::Left,
@@ -42,6 +43,7 @@ impl Action {
         Action::Sprint,
         Action::Descend,
         Action::Talk,
+        Action::Board,
         Action::ThirdPerson,
         Action::Noclip,
         Action::Help,
@@ -65,6 +67,7 @@ impl Action {
             Action::Sprint => "sprint",
             Action::Descend => "descend",
             Action::Talk => "talk",
+            Action::Board => "board",
             Action::ThirdPerson => "third_person",
             Action::Noclip => "noclip",
             Action::Help => "help",
@@ -92,6 +95,7 @@ impl Action {
             Action::Sprint => KeyCode::ShiftLeft,
             Action::Descend => KeyCode::ControlLeft,
             Action::Talk => KeyCode::KeyE,
+            Action::Board => KeyCode::KeyB,
             Action::ThirdPerson => KeyCode::F5,
             Action::Noclip => KeyCode::F2,
             Action::Help => KeyCode::F1,

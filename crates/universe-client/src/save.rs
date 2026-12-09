@@ -29,6 +29,18 @@ pub struct WorldState {
     /// Factions, standing, credits and the chronicle.
     #[serde(default)]
     pub society: Option<universe_procgen::society::Society>,
+    /// Ships and other belongings.
+    #[serde(default)]
+    pub possessions: crate::ships::Possessions,
+    /// Seed of the star system's home world; `None` means this world's own.
+    #[serde(default)]
+    pub system: Option<u64>,
+    /// Just arrived by ship: spawn fresh instead of at the saved spot.
+    #[serde(default)]
+    pub arrival: bool,
+    /// Credits brought from another world, applied on arrival.
+    #[serde(default)]
+    pub credits_in: Option<f32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -171,6 +183,10 @@ mod tests {
                 hotbar: vec!["tool:pickaxe".into()],
             },
             lexicon: vec![(42, 0, 3), (42, 5, 1)],
+            possessions: crate::ships::Possessions::default(),
+            system: None,
+            arrival: false,
+            credits_in: None,
             society: Some(universe_procgen::society::Society::generate(
                 universe_core::Seed(1),
                 &["Ix".into(), "Vash".into()],

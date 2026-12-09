@@ -2,7 +2,7 @@
 //!
 //! `E` on an alien opens the dialogue; `1` listens (learning their words),
 //! `2` sells the suit's cargo at their prices, `3` asks for work or hands it
-//! in, `4`/`Esc` leaves. Hostile factions refuse to talk.
+//! in, `5` buys a shuttle from friends, `4`/`Esc` leaves. Hostile factions refuse to talk.
 
 use std::fmt::Write as _;
 
@@ -113,6 +113,10 @@ fn keys(
     mut inventory: ResMut<Inventory>,
     mut lexicon: ResMut<crate::creatures::Lexicon>,
     mut news: ResMut<News>,
+    (session, mut owned): (
+        Res<crate::session::Session>,
+        ResMut<crate::ships::Possessions>,
+    ),
     panel: Query<Entity, With<Panel>>,
 ) {
     let f = dialogue.faction;
@@ -153,6 +157,28 @@ fn keys(
         } else {
             dialogue.message = "nothing they want to buy".into();
         }
+    } else if keys.just_pressed(KeyCode::Digit5) {
+        dialogue.message = match crate::ships::can_buy(society.rank(f), society.credits) {
+            Ok(()) => {
+                society.credits -= crate::ships::SHUTTLE_PRICE;
+                let name = format!(
+                    "{} shuttle {}",
+                    society.factions[f].name,
+                    owned.ships.len() + 1
+                );
+                owned.ships.push(crate::ships::OwnedShip {
+                    name,
+                    world: session.name.clone(),
+                    pos: None,
+                    hydrogen: 0.0,
+                });
+                format!(
+                    "bought a shuttle for {:.0} cr: parked beside you, B to board",
+                    crate::ships::SHUTTLE_PRICE
+                )
+            }
+            Err(e) => e.into(),
+        };
     } else if keys.just_pressed(KeyCode::Digit3) {
         work(
             &mut dialogue,
@@ -315,7 +341,7 @@ fn draw(
         if let Some(j) = job {
             let _ = writeln!(out, "job: {}", describe(j, s));
         }
-        out.push_str("1 listen   2 sell cargo   3 work   4 leave");
+        out.push_str("1 listen   2 sell cargo   3 work   4 leave   5 buy a shuttle");
     }
     if !dialogue.message.is_empty() {
         let _ = write!(out, "\n> {}", dialogue.message);

@@ -18,6 +18,7 @@ use crate::keymap::{Action, Keymap};
 use crate::needs::Needs;
 use crate::player::Player;
 use crate::save::{self, PlayerState, WorldState};
+use crate::ships::Possessions;
 use crate::vitals::Vitals;
 
 /// Seconds between autosaves.
@@ -31,6 +32,8 @@ pub struct Session {
     /// Where saves go; `None` for throwaway worlds.
     pub dir: Option<PathBuf>,
     pub online: bool,
+    /// Seed of the system's home world (see `universe_procgen::astro`).
+    pub home: u64,
 }
 
 /// Saved player state waiting for the player entity to exist.
@@ -62,10 +65,12 @@ impl Plugin for SessionPlugin {
 /// Starts a world: loads `dir` if it holds a save, else a fresh one from `seed`.
 pub fn begin(commands: &mut Commands, name: &str, seed: u64, dir: Option<PathBuf>, online: bool) {
     let loaded = dir.as_deref().filter(|d| d.exists()).map(save::load);
+    let mut home = None;
     let seed = match loaded {
         Some(Ok((state, edits))) => {
             info!("loaded world \"{}\" ({} edits)", state.name, edits.len());
             let seed = state.seed;
+            home = state.system;
             commands.insert_resource(WorldGen::with_edits(Seed(seed), edits));
             commands.insert_resource(Pending(state));
             seed
@@ -79,6 +84,7 @@ pub fn begin(commands: &mut Commands, name: &str, seed: u64, dir: Option<PathBuf
                 seed,
                 dir: None,
                 online,
+                home: seed,
             });
             return;
         }
@@ -92,6 +98,7 @@ pub fn begin(commands: &mut Commands, name: &str, seed: u64, dir: Option<PathBuf
         seed,
         dir,
         online,
+        home: home.unwrap_or(seed),
     });
 }
 
@@ -104,65 +111,42 @@ fn restore(
     mut needs: ResMut<Needs>,
     mut inventory: ResMut<Inventory>,
     mut lexicon: ResMut<Lexicon>,
-    politics: Option<ResMut<Politics>>,
+    mut politics: Option<ResMut<Politics>>,
+    mut possessions: ResMut<Possessions>,
 ) {
     let Some(mut player) = player else {
         return; // Spawned next frame.
     };
     let s = &pending.0;
-    player.body.pos = s.player.pos;
-    player.body.vel = [0.0; 3];
-    player.yaw = s.player.yaw;
-    player.pitch = s.player.pitch;
-    player.eye_y = f32::NAN;
+    // Arrivals land wherever the world spawns them.
+    if !s.arrival {
+        player.body.pos = s.player.pos;
+        player.body.vel = [0.0; 3];
+        player.yaw = s.player.yaw;
+        player.pitch = s.player.pitch;
+        player.eye_y = f32::NAN;
+    }
+    *possessions = s.possessions.clone();
     vitals.health = s.player.health;
     vitals.energy = s.player.energy;
     needs.food = s.player.food;
     needs.water = s.player.water;
     *inventory = Inventory::from_saved(&s.inventory);
     lexicon.0 = universe_procgen::language::Knowledge::from_entries(&s.lexicon);
-    if let (Some(mut politics), Some(saved)) = (politics, &s.society) {
+    if let (Some(politics), Some(saved)) = (politics.as_mut(), &s.society) {
         // Only if the save matches this world's factions.
         if saved.factions.len() == politics.0.factions.len() {
             politics.0 = saved.clone();
         }
     }
+    if let (Some(politics), Some(credits)) = (politics.as_mut(), s.credits_in) {
+        politics.0.credits = credits;
+    }
     commands.remove_resource::<Pending>();
 }
 
-/// Everything about the session worth keeping.
-fn snapshot(
-    session: &Session,
-    player: &Player,
-    vitals: Vitals,
-    needs: Needs,
-    inventory: &Inventory,
-    lexicon: &Lexicon,
-    politics: Option<&Politics>,
-) -> WorldState {
-    WorldState {
-        name: session.name.clone(),
-        seed: session.seed,
-        saved_at: SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs()),
-        player: PlayerState {
-            pos: player.body.pos,
-            yaw: player.yaw,
-            pitch: player.pitch,
-            health: vitals.health,
-            energy: vitals.energy,
-            food: needs.food,
-            water: needs.water,
-        },
-        inventory: inventory.to_saved(),
-        lexicon: lexicon.0.entries(),
-        society: politics.map(|p| p.0.clone()),
-    }
-}
-
 #[derive(bevy::ecs::system::SystemParam)]
-struct Saver<'w, 's> {
+pub struct Saver<'w, 's> {
     session: Option<Res<'w, Session>>,
     pending: Option<Res<'w, Pending>>,
     world: Res<'w, WorldGen>,
@@ -172,28 +156,59 @@ struct Saver<'w, 's> {
     inventory: Res<'w, Inventory>,
     lexicon: Res<'w, Lexicon>,
     politics: Option<Res<'w, Politics>>,
+    possessions: Res<'w, Possessions>,
 }
 
 impl Saver<'_, '_> {
-    /// Writes the world if it has a save directory; returns a status line.
-    fn save(&self) -> Option<String> {
+    /// Everything about the session worth keeping; `None` before the save
+    /// has been restored (it would overwrite it with a fresh spawn).
+    pub fn state(&self) -> Option<WorldState> {
         let session = self.session.as_deref()?;
-        let dir = session.dir.as_deref()?.parent()?;
-        // Not restored yet: saving now would overwrite the save with a spawn.
         if self.pending.is_some() {
             return None;
         }
         let player = self.player.as_deref()?;
-        let state = snapshot(
-            session,
-            player,
-            *self.vitals,
-            *self.needs,
-            &self.inventory,
-            &self.lexicon,
-            self.politics.as_deref(),
-        );
-        Some(match save::save(dir, &state, &self.world.edits) {
+        Some(WorldState {
+            name: session.name.clone(),
+            seed: session.seed,
+            saved_at: SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs()),
+            player: PlayerState {
+                pos: player.body.pos,
+                yaw: player.yaw,
+                pitch: player.pitch,
+                health: self.vitals.health,
+                energy: self.vitals.energy,
+                food: self.needs.food,
+                water: self.needs.water,
+            },
+            inventory: self.inventory.to_saved(),
+            lexicon: self.lexicon.0.entries(),
+            society: self.politics.as_deref().map(|p| p.0.clone()),
+            possessions: (*self.possessions).clone(),
+            system: Some(session.home),
+            arrival: false,
+            credits_in: None,
+        })
+    }
+
+    /// The player's changes to this world.
+    pub fn edits(&self) -> &universe_procgen::edits::Edits {
+        &self.world.edits
+    }
+
+    /// The saves directory and this world's session, if it saves at all.
+    pub fn root(&self) -> Option<(std::path::PathBuf, &Session)> {
+        let session = self.session.as_deref()?;
+        Some((session.dir.as_deref()?.parent()?.to_path_buf(), session))
+    }
+
+    /// Writes the world if it has a save directory; returns a status line.
+    pub fn save(&self) -> Option<String> {
+        let (dir, session) = self.root()?;
+        let state = self.state()?;
+        Some(match save::save(&dir, &state, &self.world.edits) {
             Ok(_) => format!("saved \"{}\"", session.name),
             Err(e) => {
                 error!("save failed: {e}");
