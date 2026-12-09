@@ -136,7 +136,18 @@ fn spawn(
         (None, Some(crash)) => {
             commands.remove_resource::<CrashStart>();
             news.post(&[opening_line(Graph::embedded(), &memory.0)]);
-            crash_site(w, Seed(crash.0))
+            let (x, z) = crash_site(w, Seed(crash.0));
+            // The ship lies a few steps away.
+            let (wx, wz) = (x + 5, z + 4);
+            commands.insert_resource(crate::wreck::Wreckage(Some(crate::wreck::SavedWreck {
+                wreck: universe_procgen::wreck::Wreck::generate(Seed(crash.0)),
+                pos: [
+                    f64::from(wx) + 0.5,
+                    f64::from(w.surface_at(wx, wz)) + 1.5,
+                    f64::from(wz) + 0.5,
+                ],
+            })));
+            (x, z)
         }
         (None, None) => w.street_near(0, 0, SPAWN_SEARCH).unwrap_or((0, 0)),
     };

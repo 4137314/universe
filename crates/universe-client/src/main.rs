@@ -28,6 +28,7 @@ mod settings;
 mod settings_ui;
 mod ships;
 mod vitals;
+mod wreck;
 
 use bevy::diagnostic::FrameTimeDiagnosticsPlugin;
 use bevy::prelude::*;

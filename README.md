@@ -41,7 +41,12 @@ technology.
   thoughts only; a crafted Mk1 helmet adds compass and status, Mk2 a
   spectrometer naming what you look at, and a wrist computer keeps knowledge
   notes, the memories log (`Tab`, `n`, `n`) and reads data drives and
-  terminals. Worlds saved before this keep everything, intact cities included.
+  terminals. Your ship lies wrecked beside you: stand by it, `Tab` and `n`
+  to the wreck pane, and repair each component once you know how (machining,
+  electric motors, plasma, computing, cultivation) with the materials and a
+  workbench or fabricator placed next to it. Repaired, it is yours to fuel and
+  fly; nobody sells ships any more. Worlds saved before this keep everything,
+  intact cities and shuttle dealers included.
 - **Survive and build.** Mine with real tools (no one-hit breaking), smelt
   and fabricate at workbenches, furnaces and CNC fabricators; eat and drink
   (2500 kcal and 2.5 L a day, more in deserts); avoid lava and long falls.

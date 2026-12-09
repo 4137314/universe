@@ -163,6 +163,7 @@ mod tests {
             helmet: crate::knowledge::Helmet::Intact,
             generation: 1,
             wrist: false,
+            wreck: None,
         }
     }
 

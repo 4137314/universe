@@ -42,6 +42,25 @@ pub fn can_buy(rank: Rank, credits: f32) -> Result<(), &'static str> {
     }
 }
 
+/// Why a shuttle cannot be bought in a world of this generation: after the
+/// apocalypse (generation 2) nobody builds ships; you repair your own.
+pub fn can_buy_in(generation: u8, rank: Rank, credits: f32) -> Result<(), &'static str> {
+    if generation >= 2 {
+        return Err("nobody builds ships any more: repair your own");
+    }
+    can_buy(rank, credits)
+}
+
+/// A world first reached by ship: the departing state without its factions
+/// or the wreck left behind.
+#[must_use]
+pub fn fresh_destination(from: &crate::save::WorldState) -> crate::save::WorldState {
+    let mut fresh = from.clone();
+    fresh.society = None;
+    fresh.wreck = None;
+    fresh
+}
+
 /// Whether a ship has the hydrogen for a trip.
 pub fn launch_check(ship: &OwnedShip, trip: &Trip) -> Result<(), String> {
     let missing = trip.propellant - ship.hydrogen;
@@ -83,6 +102,22 @@ pub(crate) fn carry_over(state: &mut crate::save::WorldState, from: &crate::save
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn arrivals_leave_the_wreck_behind() {
+        let mut from = crate::save::tests::state("here", 1);
+        from.wreck = Some(crate::wreck::SavedWreck {
+            wreck: universe_procgen::wreck::Wreck::generate(universe_core::Seed(1)),
+            pos: [0.0; 3],
+        });
+        assert_eq!(fresh_destination(&from).wreck, None);
+    }
+
+    #[test]
+    fn new_worlds_sell_no_ships() {
+        assert!(can_buy_in(1, Rank::Friendly, SHUTTLE_PRICE).is_ok());
+        assert!(can_buy_in(2, Rank::Allied, 1e9).is_err());
+    }
 
     #[test]
     fn arrivals_keep_their_mind() {
@@ -469,9 +504,7 @@ mod screen {
         let (mut state, edits) = if dir.exists() {
             save::load(&dir)?
         } else {
-            let mut fresh = from.clone();
-            fresh.society = None;
-            (fresh, Edits::default())
+            (super::fresh_destination(from), Edits::default())
         };
         dest.clone_into(&mut state.name);
         state.seed = body.seed.0;

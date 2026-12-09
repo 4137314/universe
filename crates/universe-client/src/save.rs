@@ -49,6 +49,9 @@ pub struct WorldState {
     /// A wrist computer is worn.
     #[serde(default)]
     pub wrist: bool,
+    /// The ship this survivor crashed in, until it is repaired.
+    #[serde(default)]
+    pub wreck: Option<crate::wreck::SavedWreck>,
     /// World generation: 1 intact cities (older saves), 2 ruins.
     #[serde(default = "first_generation")]
     pub generation: u8,
@@ -206,6 +209,7 @@ pub(crate) mod tests {
             helmet: crate::knowledge::Helmet::Intact,
             generation: 1,
             wrist: false,
+            wreck: None,
             society: Some(universe_procgen::society::Society::generate(
                 universe_core::Seed(1),
                 &["Ix".into(), "Vash".into()],
@@ -220,11 +224,13 @@ pub(crate) mod tests {
         table.remove("knowledge");
         table.remove("helmet");
         table.remove("wrist");
+        table.remove("wreck");
         let old: WorldState = toml::from_str(&toml::to_string(&table).unwrap()).unwrap();
         assert_eq!(old.knowledge, None);
         assert_eq!(old.helmet, crate::knowledge::Helmet::Intact);
         assert_eq!(old.generation, 1, "old worlds keep intact cities");
         assert!(!old.wrist);
+        assert_eq!(old.wreck, None, "old worlds have no wreck");
     }
 
     #[test]

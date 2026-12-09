@@ -84,12 +84,16 @@ mod screen {
     use crate::knowledge::{Equipment, Memory, learn};
     use crate::player::Player;
     use crate::settings_ui::ConsoleOpen;
+    use crate::wreck::{Wreckage, try_repair, within_reach};
+    use universe_procgen::wreck::{Condition, Part, repair};
 
     /// Present while the screen is open; holds the cursor row.
     #[derive(Resource, Debug, Default)]
     pub struct CraftingOpen {
         /// Row among the visible recipes.
         cursor: usize,
+        /// Row of the wreck's parts.
+        part: usize,
         pane: Pane,
         /// Row of the knowledge map.
         node: usize,
@@ -98,6 +102,9 @@ mod screen {
         message: String,
     }
 
+    /// The survivor's mind, gear and wreck, as one system parameter.
+    type Survivor<'w> = (Res<'w, Memory>, Res<'w, Equipment>, Res<'w, Wreckage>);
+
     /// What the screen shows below the cargo.
     #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
     enum Pane {
@@ -105,6 +112,23 @@ mod screen {
         Crafting,
         Knowledge,
         Memories,
+        /// Repairing the wreck; only beside it.
+        Ship,
+    }
+
+    /// The pane after `pane`, skipping those not available.
+    fn next_pane(pane: Pane, memories: bool, wreck: bool) -> Pane {
+        let order = [Pane::Crafting, Pane::Knowledge, Pane::Memories, Pane::Ship];
+        let ok = |p: Pane| match p {
+            Pane::Memories => memories,
+            Pane::Ship => wreck,
+            Pane::Crafting | Pane::Knowledge => true,
+        };
+        let at = order.iter().position(|&p| p == pane).unwrap_or(0);
+        (1..=order.len())
+            .map(|k| order[(at + k) % order.len()])
+            .find(|&p| ok(p))
+            .unwrap_or(Pane::Crafting)
     }
 
     /// The resources carried, in display order.
@@ -188,6 +212,11 @@ mod screen {
         player: Single<&Player>,
         mut inventory: ResMut<Inventory>,
         (mut memory, mut news, mut equipment): (ResMut<Memory>, ResMut<News>, ResMut<Equipment>),
+        (mut wreckage, mut owned, session): (
+            ResMut<Wreckage>,
+            ResMut<crate::ships::Possessions>,
+            Res<crate::session::Session>,
+        ),
     ) {
         let Some(mut open) = open else {
             events.clear();
@@ -201,13 +230,16 @@ mod screen {
             }
             let shown = visible(&all, &memory.0);
             let nodes = rows(graph, &memory.0);
+            let near = beside_wreck(&wreckage, player.body.pos);
             let len = match open.pane {
                 Pane::Crafting | Pane::Memories => shown.len(),
                 Pane::Knowledge => nodes.len(),
+                Pane::Ship => Part::ALL.len(),
             };
             let row = match open.pane {
                 Pane::Crafting | Pane::Memories => &mut open.cursor,
                 Pane::Knowledge => &mut open.node,
+                Pane::Ship => &mut open.part,
             };
             match &ev.logical_key {
                 Key::Character(c) if c.as_str() == "j" => *row = clamp(*row + 1, len),
@@ -215,11 +247,7 @@ mod screen {
                 Key::Character(c) if c.as_str() == "k" => *row = row.saturating_sub(1),
                 Key::ArrowUp => *row = row.saturating_sub(1),
                 Key::Character(c) if c.as_str() == "n" => {
-                    open.pane = match open.pane {
-                        Pane::Crafting => Pane::Knowledge,
-                        Pane::Knowledge if equipment.modules().memories => Pane::Memories,
-                        Pane::Knowledge | Pane::Memories => Pane::Crafting,
-                    };
+                    open.pane = next_pane(open.pane, equipment.modules().memories, near);
                 }
                 Key::Character(c) if c.as_str() == "l" => open.dump += 1,
                 Key::ArrowRight => open.dump += 1,
@@ -245,6 +273,18 @@ mod screen {
                     }
                 }
                 Key::Enter if open.pane == Pane::Memories => {}
+                Key::Enter if open.pane == Pane::Ship => {
+                    let here = stations_here(&world, &player);
+                    open.message = repair_here(
+                        open.part,
+                        near,
+                        &mut wreckage,
+                        &mut inventory.cargo,
+                        &memory.0,
+                        &here,
+                        (&mut owned, &session.name, world.world.seed, &mut news),
+                    );
+                }
                 Key::Enter => {
                     let Some(&i) = shown.get(clamp(open.cursor, len)) else {
                         continue;
@@ -289,13 +329,12 @@ mod screen {
         inventory: Res<Inventory>,
         world: Res<WorldGen>,
         player: Single<&Player>,
-        politics: Option<Res<crate::dialogue::Politics>>,
-        (jobs, owned, memory, equipment): (
+        (politics, jobs, owned): (
+            Option<Res<crate::dialogue::Politics>>,
             Res<crate::dialogue::Jobs>,
             Res<crate::ships::Possessions>,
-            Res<Memory>,
-            Res<Equipment>,
         ),
+        (memory, equipment, wreckage): Survivor,
         mut panel: Query<&mut Text, With<Panel>>,
     ) {
         let (Some(open), Ok(mut text)) = (open, panel.single_mut()) else {
@@ -375,28 +414,25 @@ mod screen {
                 );
             }
         }
-        if open.pane == Pane::Memories {
-            memories(&mut out, &memory, world.world.seed);
-            let _ = write!(out, "\n{}\nn crafting   tab close", open.message);
-            text.0 = out;
-            return;
-        }
-        if open.pane == Pane::Knowledge {
-            knowledge(&mut out, &memory, open.node, equipment.modules().progress);
-            let _ = write!(
-                out,
-                "\n{}\nj/k move   enter read   n memories   tab close",
-                open.message
-            );
-            text.0 = out;
-            return;
-        }
-        recipe_list(&mut out, &memory, cargo, &here, open.cursor);
-        let _ = write!(
-            out,
-            "\n{}\nj/k move   enter craft   h/l pick cargo   x dump it   n knowledge   tab close",
-            open.message
-        );
+        let footer = match open.pane {
+            Pane::Ship => {
+                ship(&mut out, &wreckage, &memory, open.part);
+                "j/k move   enter repair   n crafting   tab close"
+            }
+            Pane::Memories => {
+                memories(&mut out, &memory, world.world.seed);
+                "n next   tab close"
+            }
+            Pane::Knowledge => {
+                knowledge(&mut out, &memory, open.node, equipment.modules().progress);
+                "j/k move   enter read   n next   tab close"
+            }
+            Pane::Crafting => {
+                recipe_list(&mut out, &memory, cargo, &here, open.cursor);
+                "j/k move   enter craft   h/l pick cargo   x dump it   n knowledge   tab close"
+            }
+        };
+        let _ = write!(out, "\n{}\n{footer}", open.message);
         text.0 = out;
     }
 
@@ -426,6 +462,80 @@ mod screen {
                 r.station.name(),
                 bill(r)
             );
+        }
+    }
+
+    /// Whether the survivor stands by a wreck.
+    fn beside_wreck(wreckage: &Wreckage, pos: [f64; 3]) -> bool {
+        wreckage.0.as_ref().is_some_and(|w| within_reach(w, pos))
+    }
+
+    /// Repairs a part of the wreck at hand; the last repair turns the wreck
+    /// back into a ship. Returns the message to show.
+    fn repair_here(
+        part: usize,
+        near: bool,
+        wreckage: &mut Wreckage,
+        cargo: &mut universe_procgen::craft::Cargo,
+        mind: &universe_procgen::knowledge::Mind,
+        here: &[universe_procgen::craft::Station],
+        (owned, world, seed, news): (
+            &mut crate::ships::Possessions,
+            &str,
+            universe_core::Seed,
+            &mut News,
+        ),
+    ) -> String {
+        let Some(w) = wreckage.0.as_mut().filter(|_| near) else {
+            return "too far from the wreck".into();
+        };
+        let message = match try_repair(w, part, cargo, mind, here) {
+            Ok(done) | Err(done) => done,
+        };
+        if w.wreck.whole() {
+            let name = universe_procgen::memory::Story::new(seed).ship;
+            owned.ships.push(crate::ships::OwnedShip {
+                name: name.clone(),
+                world: world.to_owned(),
+                pos: Some(w.pos),
+                hydrogen: 0.0,
+            });
+            wreckage.0 = None;
+            news.post(&[format!(
+                "The {name} is whole again. Park her by water or ice to make hydrogen, then board with B."
+            )]);
+        }
+        message
+    }
+
+    /// The wreck's components, their state and what repairing each takes.
+    fn ship(out: &mut String, wreckage: &Wreckage, memory: &Memory, cursor: usize) {
+        out.push_str("\nTHE WRECK\n");
+        let Some(w) = &wreckage.0 else {
+            out.push_str("  (no wreck here)\n");
+            return;
+        };
+        let graph = Graph::embedded();
+        for (i, (&part, &c)) in Part::ALL.iter().zip(&w.wreck.parts).enumerate() {
+            let mark = if i == cursor { ">" } else { " " };
+            let state = match c {
+                Condition::Ok => "works",
+                Condition::Damaged => "damaged",
+                Condition::Destroyed => "destroyed",
+            };
+            let need = repair(part, c).map_or_else(String::new, |fix| {
+                if memory.0.can_repair(graph, &fix.id) {
+                    format!("{} at a {}", bill_of(&fix.inputs), fix.station.name())
+                } else {
+                    let node = graph
+                        .nodes()
+                        .iter()
+                        .find(|n| n.unlocks.repairs.contains(&fix.id))
+                        .map_or("?", |n| n.title.as_str());
+                    format!("needs: {node}")
+                }
+            });
+            let _ = writeln!(out, "{mark} {:<16} {:<10} {need}", part.name(), state);
         }
     }
 
@@ -466,7 +576,11 @@ mod screen {
     }
 
     fn bill(r: &Recipe) -> String {
-        r.inputs
+        bill_of(&r.inputs)
+    }
+
+    fn bill_of(inputs: &[(Element, f32)]) -> String {
+        inputs
             .iter()
             .map(|(res, kg)| format!("{} {kg:.2}", res.symbol()))
             .collect::<Vec<_>>()

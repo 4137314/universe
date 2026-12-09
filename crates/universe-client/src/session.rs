@@ -136,7 +136,11 @@ fn restore(
     mut lexicon: ResMut<Lexicon>,
     mut politics: Option<ResMut<Politics>>,
     mut possessions: ResMut<Possessions>,
-    (mut memory, mut equipment): (ResMut<Memory>, ResMut<Equipment>),
+    (mut memory, mut equipment, mut wreckage): (
+        ResMut<Memory>,
+        ResMut<Equipment>,
+        ResMut<crate::wreck::Wreckage>,
+    ),
 ) {
     let Some(mut player) = player else {
         return; // Spawned next frame.
@@ -156,6 +160,7 @@ fn restore(
         helmet: s.helmet,
         wrist: s.wrist,
     };
+    wreckage.0.clone_from(&s.wreck);
     vitals.health = s.player.health;
     vitals.energy = s.player.energy;
     needs.food = s.player.food;
@@ -188,6 +193,7 @@ pub struct Saver<'w, 's> {
     possessions: Res<'w, Possessions>,
     memory: Res<'w, Memory>,
     equipment: Res<'w, Equipment>,
+    wreckage: Res<'w, crate::wreck::Wreckage>,
 }
 
 impl Saver<'_, '_> {
@@ -224,6 +230,7 @@ impl Saver<'_, '_> {
             knowledge: (!self.memory.0.legacy).then(|| self.memory.0.clone()),
             helmet: self.equipment.helmet,
             wrist: self.equipment.wrist,
+            wreck: self.wreckage.0.clone(),
             generation: session.generation,
         })
     }

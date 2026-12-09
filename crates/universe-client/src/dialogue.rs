@@ -158,27 +158,28 @@ fn keys(
             dialogue.message = "nothing they want to buy".into();
         }
     } else if keys.just_pressed(KeyCode::Digit5) {
-        dialogue.message = match crate::ships::can_buy(society.rank(f), society.credits) {
-            Ok(()) => {
-                society.credits -= crate::ships::SHUTTLE_PRICE;
-                let name = format!(
-                    "{} shuttle {}",
-                    society.factions[f].name,
-                    owned.ships.len() + 1
-                );
-                owned.ships.push(crate::ships::OwnedShip {
-                    name,
-                    world: session.name.clone(),
-                    pos: None,
-                    hydrogen: 0.0,
-                });
-                format!(
-                    "bought a shuttle for {:.0} cr: parked beside you, B to board",
-                    crate::ships::SHUTTLE_PRICE
-                )
-            }
-            Err(e) => e.into(),
-        };
+        dialogue.message =
+            match crate::ships::can_buy_in(session.generation, society.rank(f), society.credits) {
+                Ok(()) => {
+                    society.credits -= crate::ships::SHUTTLE_PRICE;
+                    let name = format!(
+                        "{} shuttle {}",
+                        society.factions[f].name,
+                        owned.ships.len() + 1
+                    );
+                    owned.ships.push(crate::ships::OwnedShip {
+                        name,
+                        world: session.name.clone(),
+                        pos: None,
+                        hydrogen: 0.0,
+                    });
+                    format!(
+                        "bought a shuttle for {:.0} cr: parked beside you, B to board",
+                        crate::ships::SHUTTLE_PRICE
+                    )
+                }
+                Err(e) => e.into(),
+            };
     } else if keys.just_pressed(KeyCode::Digit3) {
         work(
             &mut dialogue,
