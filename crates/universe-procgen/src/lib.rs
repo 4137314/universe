@@ -21,6 +21,7 @@ pub mod language;
 pub mod matter;
 pub mod memory;
 pub mod mesh;
+pub mod moves;
 pub mod noise;
 pub mod palette;
 pub mod parkour;

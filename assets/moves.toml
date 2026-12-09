@@ -1,0 +1,239 @@
+# Every move and reaction: one source of truth for the game, the forge
+# (clip lengths and displacement) and the tests. Times in seconds,
+# distances in metres. `camera_roll` is turns of [pitch, roll] the
+# first-person camera follows during the move.
+
+[[move]]
+id = "roll"
+kind = "move"
+clip = "roll"
+duration = 0.7
+distance = 3.0
+iframes = [0.05, 0.4]
+cancel = 0.5
+stamina = 20.0
+node = "body_control"
+camera_roll = [1.0, 0.0]
+
+[[move]]
+id = "dodge_left"
+kind = "move"
+clip = "dodge_left"
+duration = 0.45
+distance = 2.2
+iframes = [0.05, 0.3]
+cancel = 0.3
+stamina = 15.0
+node = "body_control"
+
+[[move]]
+id = "dodge_right"
+kind = "move"
+clip = "dodge_right"
+duration = 0.45
+distance = 2.2
+iframes = [0.05, 0.3]
+cancel = 0.3
+stamina = 15.0
+node = "body_control"
+
+[[move]]
+id = "dodge_back"
+kind = "move"
+clip = "dodge_back"
+duration = 0.4
+distance = 1.8
+iframes = [0.05, 0.3]
+cancel = 0.3
+stamina = 15.0
+node = "body_control"
+
+[[move]]
+id = "flip_front"
+kind = "move"
+clip = "flip_front"
+duration = 0.75
+distance = 3.5
+height = 1.2
+iframes = [0.1, 0.5]
+cancel = 0.6
+stamina = 25.0
+node = "flips"
+camera_roll = [1.0, 0.0]
+
+[[move]]
+id = "flip_back"
+kind = "move"
+clip = "flip_back"
+duration = 0.8
+distance = 2.0
+height = 1.3
+iframes = [0.1, 0.5]
+cancel = 0.65
+stamina = 25.0
+node = "backflip"
+camera_roll = [-1.0, 0.0]
+
+[[move]]
+id = "flip_left"
+kind = "move"
+clip = "flip_left"
+duration = 0.6
+distance = 2.5
+height = 0.9
+iframes = [0.1, 0.45]
+cancel = 0.5
+stamina = 25.0
+node = "aerial_dodge"
+camera_roll = [0.0, -1.0]
+
+[[move]]
+id = "flip_right"
+kind = "move"
+clip = "flip_right"
+duration = 0.6
+distance = 2.5
+height = 0.9
+iframes = [0.1, 0.45]
+cancel = 0.5
+stamina = 25.0
+node = "aerial_dodge"
+camera_roll = [0.0, 1.0]
+
+[[move]]
+id = "land_roll"
+kind = "move"
+clip = "land_roll"
+duration = 0.6
+distance = 2.0
+cancel = 0.45
+node = "landing_roll"
+camera_roll = [1.0, 0.0]
+
+[[move]]
+id = "vault"
+kind = "move"
+clip = "vault"
+duration = 0.5
+distance = 2.0
+cancel = 0.4
+stamina = 10.0
+node = "body_control"
+
+[[move]]
+id = "melee_1"
+kind = "move"
+clip = "melee_1"
+duration = 0.35
+distance = 0.3
+cancel = 0.2
+stamina = 8.0
+node = "body_control"
+
+[[move]]
+id = "melee_2"
+kind = "move"
+clip = "melee_2"
+duration = 0.38
+distance = 0.3
+cancel = 0.22
+stamina = 10.0
+node = "combo"
+
+[[move]]
+id = "melee_3"
+kind = "move"
+clip = "melee_3"
+duration = 0.55
+distance = 0.5
+cancel = 0.4
+stamina = 12.0
+node = "combo"
+
+[[move]]
+id = "heavy_charge"
+kind = "move"
+clip = "heavy_charge"
+duration = 1.0
+cancel = 0.0
+node = "heavy_strike"
+
+[[move]]
+id = "heavy_release"
+kind = "move"
+clip = "heavy_release"
+duration = 0.6
+distance = 0.6
+cancel = 0.45
+stamina = 25.0
+node = "heavy_strike"
+
+[[move]]
+id = "reload"
+kind = "move"
+clip = "reload"
+duration = 1.2
+cancel = 1.2
+
+[[move]]
+id = "holster"
+kind = "move"
+clip = "holster"
+duration = 0.25
+cancel = 0.25
+
+[[move]]
+id = "draw"
+kind = "move"
+clip = "draw"
+duration = 0.3
+cancel = 0.3
+
+[[move]]
+id = "hit_front"
+kind = "reaction"
+clip = "hit_front"
+duration = 0.3
+cancel = 0.3
+
+[[move]]
+id = "hit_back"
+kind = "reaction"
+clip = "hit_back"
+duration = 0.3
+cancel = 0.3
+
+[[move]]
+id = "stagger"
+kind = "reaction"
+clip = "stagger"
+duration = 0.7
+cancel = 0.7
+
+[[move]]
+id = "knockdown"
+kind = "reaction"
+clip = "knockdown"
+duration = 1.0
+cancel = 1.0
+
+[[move]]
+id = "get_up"
+kind = "reaction"
+clip = "get_up"
+duration = 0.9
+cancel = 0.9
+
+[[move]]
+id = "die"
+kind = "reaction"
+clip = "die"
+duration = 1.2
+cancel = 1.2
+
+[[move]]
+id = "die_back"
+kind = "reaction"
+clip = "die_back"
+duration = 1.2
+cancel = 1.2
