@@ -108,7 +108,7 @@ fn aim(
 fn learn_from_dig(
     memory: &mut crate::knowledge::Memory,
     news: &mut crate::dialogue::News,
-    seed: universe_core::Seed,
+    (seed, origin): (universe_core::Seed, universe_core::Seed),
     voxel: Voxel,
     cell: [i32; 3],
 ) {
@@ -116,14 +116,14 @@ fn learn_from_dig(
         crate::knowledge::learn(
             memory,
             news,
-            seed,
+            origin,
             universe_procgen::knowledge::ActionKind::Dig,
             m.name,
         );
     }
     if artefact::kind(voxel) == Some(artefact::Kind::Device) {
         let id = artefact::teaches(universe_procgen::knowledge::Graph::embedded(), seed, cell);
-        crate::knowledge::studied(memory, news, seed, id);
+        crate::knowledge::studied(memory, news, origin, id);
     }
 }
 
@@ -133,6 +133,14 @@ fn bench_near(player: &Player, world: &WorldGen) -> bool {
     let here = crate::crafting::stations_near(p, |x, y, z| world.voxel(x, y, z));
     crate::knowledge::may_dismantle(&here)
 }
+
+/// What the survivor learns from: their mind, the HUD line, and the session
+/// (whose crash world names the memories).
+type Learning<'w> = (
+    ResMut<'w, crate::knowledge::Memory>,
+    ResMut<'w, crate::dialogue::News>,
+    Res<'w, crate::session::Session>,
+);
 
 #[allow(clippy::too_many_arguments, reason = "Bevy system parameters")]
 fn mine_and_place(
@@ -146,12 +154,8 @@ fn mine_and_place(
     mut inventory: ResMut<Inventory>,
     mut digging: ResMut<Digging>,
     mut sfx: ResMut<Sfx>,
-    (mut outbox, mut shots, mut memory, mut news): (
-        ResMut<crate::network::Outbox>,
-        ResMut<OneShots>,
-        ResMut<crate::knowledge::Memory>,
-        ResMut<crate::dialogue::News>,
-    ),
+    (mut outbox, mut shots): (ResMut<crate::network::Outbox>, ResMut<OneShots>),
+    (mut memory, mut news, session): Learning,
     mut was_locked: Local<bool>,
 ) {
     digging.status_left = (digging.status_left - time.delta_secs()).max(0.0);
@@ -217,7 +221,13 @@ fn mine_and_place(
                 }
             };
             digging.say(line);
-            learn_from_dig(&mut memory, &mut news, world.world.seed, voxel, hit.cell);
+            learn_from_dig(
+                &mut memory,
+                &mut news,
+                (world.world.seed, session.origin()),
+                voxel,
+                hit.cell,
+            );
             world.set(hit.cell, Voxel::AIR, &mut dirty);
             outbox.0.push(GameMessage::Edit {
                 cell: hit.cell,

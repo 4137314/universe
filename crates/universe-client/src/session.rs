@@ -44,6 +44,13 @@ pub struct Session {
 }
 
 impl Session {
+    /// The crash world's seed: the survivor's story (ship, captain, crew)
+    /// is drawn from it wherever they travel.
+    #[must_use]
+    pub fn origin(&self) -> Seed {
+        Seed(self.home)
+    }
+
     /// Whether factions, dialogue and trade are on (always, on old worlds).
     #[must_use]
     pub fn people(&self) -> bool {
@@ -89,6 +96,20 @@ mod scenario_tests {
     use super::scenario_for;
     use universe_core::Seed;
     use universe_procgen::scenario::Scenario;
+
+    #[test]
+    fn the_story_belongs_to_the_crash_world() {
+        let s = super::Session {
+            name: "Home - Oolo".into(),
+            seed: 9,
+            dir: None,
+            online: false,
+            home: 3,
+            generation: 2,
+            scenario: None,
+        };
+        assert_eq!(s.origin(), Seed(3));
+    }
 
     #[test]
     fn saved_scenarios_stick_and_old_worlds_have_none() {

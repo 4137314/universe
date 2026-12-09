@@ -17,7 +17,7 @@ use universe_render::{WorldCamera, WorldGen};
 use crate::crafting::CraftingOpen;
 use crate::dialogue::News;
 use crate::keymap::{Action, Keymap};
-use crate::knowledge::{CrashStart, Memory, opening_line};
+use crate::knowledge::{CrashStart, Memory};
 use crate::movement::{
     JumpTimers, MANTLE_TIME, SLIDE_TIME, accelerate, approach, head_bob, mantle_path, slide_speed,
 };
@@ -135,10 +135,11 @@ fn spawn(
         (Some(at), _) => (at.0[0], at.0[1]),
         (None, Some(crash)) => {
             commands.remove_resource::<CrashStart>();
-            news.post(&[opening_line(Graph::embedded(), &memory.0)]);
-            if let Some(s) = session.scenario {
-                news.post(&[s.impression().to_owned()]);
-            }
+            news.post(&[crate::knowledge::first_thoughts(
+                Graph::embedded(),
+                &memory.0,
+                session.scenario,
+            )]);
             let (x, z) = crash_site(w, Seed(crash.0));
             // The ship lies a few steps away.
             let (wx, wz) = (x + 5, z + 4);

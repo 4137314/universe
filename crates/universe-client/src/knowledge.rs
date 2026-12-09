@@ -17,14 +17,15 @@ use crate::keymap::{Action, Keymap};
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
 pub struct Memory(pub Mind);
 
-/// Doing something; every node it completes is announced.
-pub fn learn(memory: &mut Memory, news: &mut News, seed: Seed, kind: ActionKind, what: &str) {
+/// Doing something; every node it completes is announced. `story` is the
+/// crash world's seed, which names the ship and crew in memories.
+pub fn learn(memory: &mut Memory, news: &mut News, story: Seed, kind: ActionKind, what: &str) {
     let learnt = memory.0.act(Graph::embedded(), kind, what);
-    announce(news, seed, &learnt, None);
+    announce(news, story, &learnt, None);
 }
 
 /// Studying an artefact that teaches `id`.
-pub fn studied(memory: &mut Memory, news: &mut News, seed: Seed, id: &str) {
+pub fn studied(memory: &mut Memory, news: &mut News, story: Seed, id: &str) {
     let graph = Graph::embedded();
     let learnt = memory.0.study(graph, id);
     let lead = graph.get(id).map(|n| {
@@ -34,7 +35,7 @@ pub fn studied(memory: &mut Memory, news: &mut News, seed: Seed, id: &str) {
             format!("Studied: {}. {}", n.title, n.summary)
         }
     });
-    announce(news, seed, &learnt, lead);
+    announce(news, story, &learnt, lead);
 }
 
 /// One HUD line: what was studied, what came back, and any memory it woke.
@@ -66,6 +67,29 @@ fn announce(news: &mut News, seed: Seed, learnt: &[String], lead: Option<String>
     }
 }
 
+/// The survivor's first thought on waking: the memories left, then what the
+/// world around looks like.
+#[must_use]
+pub fn first_thoughts(
+    graph: &Graph,
+    mind: &Mind,
+    scenario: Option<universe_procgen::scenario::Scenario>,
+) -> String {
+    let opening = opening_line(graph, mind);
+    match scenario {
+        Some(s) => format!("{opening} {}", s.impression()),
+        None => opening,
+    }
+}
+
+/// The line when the last repair makes the wreck a ship again.
+#[must_use]
+pub fn ship_restored(name: &str) -> String {
+    format!(
+        "The {name} is whole again. Her electrolyser needs ice or snow: lay snow blocks beside her to make hydrogen, then board with B."
+    )
+}
+
 /// Devices are taken apart at a workbench, not smashed in the street.
 #[must_use]
 pub fn may_dismantle(stations: &[Station]) -> bool {
@@ -92,7 +116,7 @@ pub fn study(
     target: Res<Target>,
     world: Res<WorldGen>,
     mut state: ResMut<Study>,
-    (mut memory, mut news): (ResMut<Memory>, ResMut<News>),
+    (mut memory, mut news, session): (ResMut<Memory>, ResMut<News>, Res<crate::session::Session>),
     (mut digging, equipment, mut vitals): (
         ResMut<Digging>,
         Res<Equipment>,
@@ -147,9 +171,8 @@ pub fn study(
         // Waking a dead terminal takes power from the suit.
         vitals.energy = (vitals.energy - TERMINAL_ENERGY).max(0.0);
     }
-    let seed = world.world.seed;
-    let id = artefact::teaches(Graph::embedded(), seed, cell);
-    studied(&mut memory, &mut news, seed, id);
+    let id = artefact::teaches(Graph::embedded(), world.world.seed, cell);
+    studied(&mut memory, &mut news, session.origin(), id);
 }
 
 /// The first thing an amnesiac survivor thinks, naming their seeded memories.
@@ -265,6 +288,31 @@ fn sandbox(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_first_thought_names_memories_and_the_world() {
+        let g = Graph::embedded();
+        let mind = Mind::starting(g, Seed(4));
+        let s = universe_procgen::scenario::Scenario::Natives;
+        let line = first_thoughts(g, &mind, Some(s));
+        assert!(line.starts_with(&opening_line(g, &mind)), "{line}");
+        assert!(line.ends_with(s.impression()), "{line}");
+        assert_eq!(first_thoughts(g, &mind, None), opening_line(g, &mind));
+    }
+
+    #[test]
+    fn a_repaired_ship_says_how_to_fuel_her() {
+        let line = ship_restored("Kestrel");
+        assert!(line.contains("Kestrel") && line.contains("snow"), "{line}");
+        // Snow blocks are a survival recipe every survivor starts with.
+        let g = Graph::embedded();
+        for s in 0..16 {
+            assert!(
+                Mind::starting(g, Seed(s)).can_craft(g, "block:11"),
+                "seed {s}"
+            );
+        }
+    }
 
     #[test]
     fn equipping_never_downgrades() {

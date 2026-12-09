@@ -81,10 +81,11 @@ fn politics(
     mut news: ResMut<News>,
     session: Res<crate::session::Session>,
 ) {
+    news.left = (news.left - time.delta_secs()).max(0.0);
+    // Nobody here: no politics, but thoughts still fade.
     if !session.people() {
         return;
     }
-    news.left = (news.left - time.delta_secs()).max(0.0);
     if let Some(mut p) = politics {
         let lines = p.0.tick(f64::from(time.delta_secs()));
         news.post(&lines);
@@ -357,5 +358,35 @@ fn draw(
     }
     if text.0 != out {
         text.0 = out;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy::ecs::system::RunSystemOnce;
+    use std::time::Duration;
+
+    #[test]
+    fn news_fades_on_alone_worlds_too() {
+        let mut world = World::new();
+        let mut time = Time::<()>::default();
+        time.advance_by(Duration::from_secs(1));
+        world.insert_resource(time);
+        world.insert_resource(News {
+            text: "x".into(),
+            left: 8.0,
+        });
+        world.insert_resource(crate::session::Session {
+            name: "t".into(),
+            seed: 1,
+            dir: None,
+            online: false,
+            home: 1,
+            generation: 2,
+            scenario: Some(universe_procgen::scenario::Scenario::Alone),
+        });
+        world.run_system_once(politics).unwrap();
+        assert!(world.resource::<News>().left < 8.0);
     }
 }

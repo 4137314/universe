@@ -282,7 +282,7 @@ mod screen {
                         &mut inventory.cargo,
                         &memory.0,
                         &here,
-                        (&mut owned, &session.name, world.world.seed, &mut news),
+                        (&mut owned, &session.name, session.origin(), &mut news),
                     );
                 }
                 Key::Enter => {
@@ -303,7 +303,7 @@ mod screen {
                             learn(
                                 &mut memory,
                                 &mut news,
-                                world.world.seed,
+                                session.origin(),
                                 ActionKind::Craft,
                                 &recipe.output.id(),
                             );
@@ -329,10 +329,11 @@ mod screen {
         inventory: Res<Inventory>,
         world: Res<WorldGen>,
         player: Single<&Player>,
-        (politics, jobs, owned): (
+        (politics, jobs, owned, session): (
             Option<Res<crate::dialogue::Politics>>,
             Res<crate::dialogue::Jobs>,
             Res<crate::ships::Possessions>,
+            Res<crate::session::Session>,
         ),
         (memory, equipment, wreckage): Survivor,
         mut panel: Query<&mut Text, With<Panel>>,
@@ -420,7 +421,7 @@ mod screen {
                 "j/k move   enter repair   n crafting   tab close"
             }
             Pane::Memories => {
-                memories(&mut out, &memory, world.world.seed);
+                memories(&mut out, &memory, session.origin());
                 "n next   tab close"
             }
             Pane::Knowledge => {
@@ -479,7 +480,7 @@ mod screen {
         cargo: &mut universe_procgen::craft::Cargo,
         mind: &universe_procgen::knowledge::Mind,
         here: &[universe_procgen::craft::Station],
-        (owned, world, seed, news): (
+        (owned, world, origin, news): (
             &mut crate::ships::Possessions,
             &str,
             universe_core::Seed,
@@ -493,7 +494,7 @@ mod screen {
             Ok(done) | Err(done) => done,
         };
         if w.wreck.whole() {
-            let name = universe_procgen::memory::Story::new(seed).ship;
+            let name = universe_procgen::memory::Story::new(origin).ship;
             owned.ships.push(crate::ships::OwnedShip {
                 name: name.clone(),
                 world: world.to_owned(),
@@ -501,9 +502,7 @@ mod screen {
                 hydrogen: 0.0,
             });
             wreckage.0 = None;
-            news.post(&[format!(
-                "The {name} is whole again. Park her by water or ice to make hydrogen, then board with B."
-            )]);
+            news.post(&[crate::knowledge::ship_restored(&name)]);
         }
         message
     }
