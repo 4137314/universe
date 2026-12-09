@@ -338,6 +338,11 @@ impl Cargo {
         fit
     }
 
+    /// Throws away everything carried of a resource; returns the kg dumped.
+    pub fn dump(&mut self, r: Resource) -> f32 {
+        self.resources.remove(&r).unwrap_or(0.0)
+    }
+
     pub fn give(&mut self, item: Item, n: u32) {
         *self.items.entry(item).or_default() += n;
     }
@@ -447,6 +452,28 @@ mod tests {
         );
         assert!((c.mass() - SUIT_CAPACITY).abs() < 1e-4);
         assert!(c.store(Resource::Water, 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn dumping_frees_the_suit() {
+        let mut c = Cargo::default();
+        c.store(Resource::Silicon, 45.0);
+        c.store(Resource::Water, 15.0);
+        assert!((c.dump(Resource::Silicon) - 45.0).abs() < 1e-6);
+        assert!((c.mass() - 15.0).abs() < 1e-4);
+        assert!(c.kg(Resource::Silicon).abs() < f32::EPSILON);
+        assert!(
+            !c.resources.contains_key(&Resource::Silicon),
+            "no 0 kg line left behind"
+        );
+        assert!(
+            c.dump(Resource::Iron).abs() < f32::EPSILON,
+            "nothing to dump"
+        );
+        assert!(
+            (c.store(Resource::Carbon, 10.0) - 10.0).abs() < 1e-6,
+            "room again"
+        );
     }
 
     #[test]

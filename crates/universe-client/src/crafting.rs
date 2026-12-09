@@ -3,7 +3,8 @@
 //! Lists the suit's cargo (kg of each resource against its capacity), the
 //! items carried, and every recipe with whether it can be made here: a
 //! recipe needs its station within [`STATION_REACH`] voxels. `j`/`k` move,
-//! `Enter` crafts, `Tab`/`Esc` close.
+//! `Enter` crafts, `h`/`l` pick a carried resource and `x` dumps it (a full
+//! suit must never leave you stuck), `Tab`/`Esc` close.
 
 use universe_procgen::craft::Station;
 use universe_procgen::voxel::Voxel;
@@ -59,7 +60,18 @@ mod screen {
     #[derive(Resource, Debug, Default)]
     pub struct CraftingOpen {
         cursor: usize,
+        /// Selected carried resource (index among those with mass).
+        dump: usize,
         message: String,
+    }
+
+    /// The resources carried, in display order.
+    fn carried(cargo: &universe_procgen::craft::Cargo) -> Vec<Element> {
+        Element::ALL
+            .iter()
+            .copied()
+            .filter(|&r| cargo.kg(r) > 0.0)
+            .collect()
     }
 
     #[derive(Component)]
@@ -152,6 +164,19 @@ mod screen {
                     open.cursor = open.cursor.saturating_sub(1);
                 }
                 Key::ArrowUp => open.cursor = open.cursor.saturating_sub(1),
+                Key::Character(c) if c.as_str() == "l" => open.dump += 1,
+                Key::ArrowRight => open.dump += 1,
+                Key::Character(c) if c.as_str() == "h" => {
+                    open.dump = open.dump.saturating_sub(1);
+                }
+                Key::ArrowLeft => open.dump = open.dump.saturating_sub(1),
+                Key::Character(c) if c.as_str() == "x" => {
+                    let held = carried(&inventory.cargo);
+                    if let Some(&r) = held.get(open.dump.min(held.len().saturating_sub(1))) {
+                        let kg = inventory.cargo.dump(r);
+                        open.message = format!("dumped {kg:.2} kg of {}", r.name());
+                    }
+                }
                 Key::Enter => {
                     let recipe = &all[open.cursor];
                     let here = stations_here(&world, &player);
@@ -193,10 +218,15 @@ mod screen {
             cargo.capacity,
             here.iter().map(|s| s.name()).collect::<Vec<_>>().join(", ")
         );
-        let res: Vec<String> = Element::ALL
+        let held = carried(cargo);
+        let pick = open.dump.min(held.len().saturating_sub(1));
+        let res: Vec<String> = held
             .iter()
-            .filter(|&&r| cargo.kg(r) > 0.0)
-            .map(|&r| format!("{} {:.2}", r.symbol(), cargo.kg(r)))
+            .enumerate()
+            .map(|(i, &r)| {
+                let line = format!("{} {:.2}", r.symbol(), cargo.kg(r));
+                if i == pick { format!("[{line}]") } else { line }
+            })
             .collect();
         let _ = writeln!(
             out,
@@ -271,7 +301,7 @@ mod screen {
         }
         let _ = write!(
             out,
-            "\n{}\nj/k move   enter craft   tab close",
+            "\n{}\nj/k move   enter craft   h/l pick cargo   x dump it   tab close",
             open.message
         );
         text.0 = out;
