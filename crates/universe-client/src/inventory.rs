@@ -62,6 +62,38 @@ impl Inventory {
         Dug::Resources { kept, lost }
     }
 
+    /// A test kit (`--sandbox`): every weapon on the hotbar, ammunition, the
+    /// best tools, food, water, stations and a little of every resource.
+    pub fn sandbox_kit(&mut self) {
+        use universe_procgen::ballistics::Arm;
+        use universe_procgen::matter::Tool;
+        let tools = [Tool::Shovel, Tool::Pickaxe, Tool::Drill, Tool::Manipulator];
+        let stations = [Voxel::WORKBENCH, Voxel::FURNACE, Voxel::FABRICATOR];
+        for arm in Arm::ALL {
+            self.cargo.give(Item::Weapon(arm), 1);
+        }
+        self.cargo.give(Item::Ammo, 200);
+        for t in tools {
+            self.cargo.give(Item::Tool(t), 1);
+        }
+        for v in stations {
+            self.cargo.give(Item::Block(v), 1);
+        }
+        self.cargo.give(Item::Ration, 5);
+        self.cargo.give(Item::Flask, 5);
+        for r in Element::ALL {
+            self.cargo.store(r, 2.0);
+        }
+        let held = Arm::ALL
+            .into_iter()
+            .map(Item::Weapon)
+            .chain([Item::Tool(Tool::Drill), Item::Tool(Tool::Manipulator)])
+            .chain([Item::Block(Voxel::WORKBENCH), Item::Ration, Item::Flask]);
+        for (slot, item) in self.hotbar.iter_mut().zip(held) {
+            *slot = Some(item);
+        }
+    }
+
     /// Puts every carried item on the hotbar (if there is room) and clears
     /// slots whose item ran out.
     pub fn refresh_hotbar(&mut self) {
@@ -147,6 +179,27 @@ impl Inventory {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_sandbox_kit_arms_the_hotbar() {
+        use universe_procgen::ballistics::Arm;
+        let mut inv = super::Inventory::default();
+        inv.sandbox_kit();
+        for (slot, arm) in Arm::ALL.iter().enumerate() {
+            assert_eq!(inv.hotbar[slot], Some(Item::Weapon(*arm)));
+            assert_eq!(inv.cargo.count(Item::Weapon(*arm)), 1);
+        }
+        assert!(inv.cargo.count(Item::Ammo) >= 100);
+        assert_eq!(
+            inv.cargo
+                .count(Item::Tool(universe_procgen::matter::Tool::Drill)),
+            1
+        );
+        assert!(
+            inv.cargo.mass() <= inv.cargo.capacity,
+            "the suit is not overloaded"
+        );
+    }
+
     use super::*;
     use universe_procgen::matter::Tool;
 

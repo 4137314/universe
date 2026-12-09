@@ -90,7 +90,9 @@ fn main() -> AppExit {
         controls::ControlsPlugin,
         player::PlayerPlugin,
         character::SurvivorPlugin,
-        knowledge::KnowledgePlugin,
+        knowledge::KnowledgePlugin {
+            sandbox: cli.sandbox,
+        },
     ))
     .add_plugins((
         interact::InteractPlugin,

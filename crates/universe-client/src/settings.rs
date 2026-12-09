@@ -52,6 +52,10 @@ pub struct Cli {
     /// Start at this column instead of the spawn street (screenshots, benchmarks).
     #[arg(long, value_name = "X,Z", value_parser = parse_at, allow_hyphen_values = true)]
     pub at: Option<[i32; 2]>,
+    /// Test kit: every weapon, ammo, tools, stations and all knowledge. Without
+    /// `--world` the world is throwaway and never saved.
+    #[arg(long)]
+    pub sandbox: bool,
     /// Start with the settings console open (UI smoke tests).
     #[arg(long, hide = true)]
     pub open_settings: bool,
@@ -66,6 +70,7 @@ impl Cli {
             || self.world.is_some()
             || self.screenshot_after.is_some()
             || self.exit_after.is_some()
+            || self.sandbox
     }
 }
 

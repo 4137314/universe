@@ -88,6 +88,7 @@ Useful flags (`universe --help` for all):
 | `--quality low\|medium\|high\|ultra` | canvas size, view distance, shadows |
 | `--fullscreen`, `--no-vsync`, `--window 1280x720` | window mode, uncapped frame rate, size |
 | `--third-person` | start with the camera behind the player |
+| `--sandbox` | test kit: every weapon (hotbar 1-4), 200 rounds, drill, plasma cutter, stations, food and all knowledge; throwaway world unless `--world` is given |
 | `--online`, `--peer <multiaddr>` | join the p2p network |
 | `--save-settings` | write the effective settings to `~/.config/universe/settings.toml` |
 | `--screenshot-after <s>`, `--exit-after <s>` | scripted screenshots; `--exit-after` also prints a frame-time summary |

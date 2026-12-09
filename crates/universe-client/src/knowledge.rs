@@ -66,13 +66,49 @@ pub enum Helmet {
 #[derive(Resource, Debug, Clone, Copy)]
 pub struct CrashStart(pub u64);
 
+/// `--sandbox`: hand out the test kit once the world (and any save) is in.
+#[derive(Resource, Debug, Clone, Copy)]
+pub struct Sandbox;
+
 #[derive(Debug, Default)]
-pub struct KnowledgePlugin;
+pub struct KnowledgePlugin {
+    /// `--sandbox` was given.
+    pub sandbox: bool,
+}
 
 impl Plugin for KnowledgePlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Memory>().init_resource::<Helmet>();
+        if self.sandbox {
+            app.insert_resource(Sandbox);
+        }
+        app.init_resource::<Memory>()
+            .init_resource::<Helmet>()
+            .add_systems(
+                Update,
+                sandbox
+                    .run_if(resource_exists::<Sandbox>)
+                    .run_if(not(resource_exists::<crate::session::Pending>))
+                    .in_set(universe_render::InWorld),
+            );
     }
+}
+
+fn sandbox(
+    mut commands: Commands,
+    player: Option<Single<&crate::player::Player>>,
+    mut inventory: ResMut<crate::inventory::Inventory>,
+    mut memory: ResMut<Memory>,
+    mut helmet: ResMut<Helmet>,
+    mut news: ResMut<News>,
+) {
+    if player.is_none() {
+        return; // Spawned next frame.
+    }
+    inventory.sandbox_kit();
+    memory.0 = Mind::legacy();
+    *helmet = Helmet::Intact;
+    news.post(&["Sandbox: every weapon, tool and recipe. Fire with the left button.".into()]);
+    commands.remove_resource::<Sandbox>();
 }
 
 #[cfg(test)]
