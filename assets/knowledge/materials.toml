@@ -19,7 +19,7 @@ xp = 6
 id = "ceramics"
 domain = "materials"
 title = "Fired clay"
-summary = "Clay heated above about 600 °C loses its bound water for good and sinters into hard ceramic; fired bricks laid in clay mortar make furnace walls that survive smelting heat."
+summary = "Clay heated above about 600 °C loses its bound water for good, and from about 900 °C it sinters into hard ceramic; fired bricks laid in clay mortar make furnace walls that survive smelting heat."
 requires = ["fire", "woodworking"]
 unlocks = { recipes = ["block:19"] }
 learn_by = [

@@ -5,7 +5,7 @@
 id = "propellants"
 domain = "chemistry"
 title = "Propellants"
-summary = "Smokeless powder is nitrocellulose: it carries its own oxygen, so it burns fast without air and turns into hot gas. A small charge of impact-sensitive primer sets it off."
+summary = "Smokeless powder is based on nitrocellulose, sometimes with nitroglycerin: it carries its own oxygen, so it burns fast without air and turns into hot gas. A small charge of impact-sensitive primer sets it off."
 requires = ["fire", "iron_smelting"]
 unlocks = { recipes = ["ammo"] }
 learn_by = [

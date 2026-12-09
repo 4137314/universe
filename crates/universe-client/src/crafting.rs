@@ -54,6 +54,15 @@ pub fn clamp(cursor: usize, len: usize) -> usize {
     cursor.min(len.saturating_sub(1))
 }
 
+/// The row of recipe `index` in `shown`, or the old row clamped if it is gone.
+#[must_use]
+pub fn reanchor(shown: &[usize], index: usize, row: usize) -> usize {
+    shown
+        .iter()
+        .position(|&i| i == index)
+        .unwrap_or_else(|| clamp(row, shown.len()))
+}
+
 pub use screen::{CraftingOpen, CraftingPlugin};
 
 /// The screen in the ECS.
@@ -69,7 +78,7 @@ mod screen {
     use universe_procgen::matter::Resource as Element;
     use universe_render::{InWorld, WorldGen};
 
-    use super::{clamp, stations_near, visible};
+    use super::{clamp, reanchor, stations_near, visible};
     use crate::dialogue::News;
     use crate::inventory::Inventory;
     use crate::knowledge::{Memory, learn};
@@ -246,6 +255,8 @@ mod screen {
                                 ActionKind::Craft,
                                 &recipe.output.id(),
                             );
+                            // Newly known recipes may be listed above this one.
+                            open.cursor = reanchor(&visible(&all, &memory.0), i, open.cursor);
                             format!("made {}", recipe.output.name())
                         }
                         Err(e) => format!("{}: {e}", recipe.output.name()),
@@ -443,6 +454,29 @@ mod tests {
         assert!(start.contains(&index("flask")));
         assert!(!start.contains(&index("tool:pickaxe")));
         assert_eq!(visible(&all, &Mind::legacy()).len(), all.len());
+    }
+
+    #[test]
+    fn learning_keeps_the_cursor_on_its_recipe() {
+        let all = recipes();
+        let index = |id: &str| all.iter().position(|r| r.output.id() == id).unwrap();
+        let mut mind = Mind::starting(Graph::embedded(), Seed(1));
+        for id in [
+            "woodworking",
+            "ore_recognition",
+            "ceramics",
+            "iron_smelting",
+            "electricity",
+        ] {
+            mind.known.insert(id.into());
+        }
+        let pickaxe = index("tool:pickaxe");
+        let before = visible(&all, &mind);
+        let cursor = before.iter().position(|&i| i == pickaxe).unwrap();
+        mind.known.insert("machining".into()); // unlocks the fabricator, listed above
+        let after = visible(&all, &mind);
+        assert_eq!(after[reanchor(&after, pickaxe, cursor)], pickaxe);
+        assert_eq!(reanchor(&[], pickaxe, 4), 0);
     }
 
     #[test]

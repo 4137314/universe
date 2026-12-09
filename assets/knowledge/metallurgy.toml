@@ -12,6 +12,8 @@ learn_by = [
   { action = "dig", what = "granite", xp = 1 },
   { action = "dig", what = "basalt", xp = 1 },
   { action = "dig", what = "regolith", xp = 1 },
+  { action = "dig", what = "quartz sand", xp = 1 },
+  { action = "dig", what = "topsoil", xp = 1 },
 ]
 xp = 6
 

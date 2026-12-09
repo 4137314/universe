@@ -553,7 +553,11 @@ mod tests {
     fn notes_complete_when_prerequisites_arrive() {
         let mut m = knowing(&["fire", "shelter"]);
         for _ in 0..8 {
-            assert!(m.act(g(), ActionKind::Dig, "quartz sand").is_empty());
+            let learnt = m.act(g(), ActionKind::Dig, "quartz sand");
+            assert!(
+                !learnt.contains(&"ceramics".to_owned()),
+                "no woodworking yet"
+            );
         }
         assert_eq!(m.notes.get("ceramics"), Some(&6), "capped at its xp");
         let mut last = Vec::new();
@@ -565,6 +569,41 @@ mod tests {
         assert!(m.knows("ceramics"));
     }
 
+    /// Whether a survivor with this mind can dig the material: bare hands,
+    /// or a tool they know how to make.
+    fn diggable(m: &Mind, what: &str) -> bool {
+        use crate::craft::Item;
+        use crate::matter::{Tool, dig_time};
+        let tools = [
+            Tool::Hands,
+            Tool::Shovel,
+            Tool::Pickaxe,
+            Tool::Drill,
+            Tool::Manipulator,
+        ];
+        (0..=255u8).map(Voxel).any(|v| {
+            material(v).is_some_and(|mat| mat.name == what)
+                && tools.iter().any(|&t| {
+                    (t == Tool::Hands || m.can_craft(g(), &Item::Tool(t).id()))
+                        && dig_time(t, v).is_some()
+                })
+        })
+    }
+
+    #[test]
+    fn reading_rocks_starts_from_loose_ground() {
+        // Sand and soil are on every kind of ground and dig by hand.
+        let rocks = g().get("ore_recognition").unwrap();
+        for what in ["quartz sand", "topsoil"] {
+            assert!(rocks.learn_by.iter().any(|l| l.what == what), "{what}");
+        }
+        assert!(diggable(&knowing(&["fire"]), "quartz sand"));
+        assert!(
+            !diggable(&knowing(&["fire"]), "basalt"),
+            "rock needs a pickaxe"
+        );
+    }
+
     #[test]
     fn every_start_reaches_every_node() {
         let all: BTreeSet<String> = g().nodes().iter().map(|n| n.id.clone()).collect();
@@ -574,7 +613,11 @@ mod tests {
                 let before = (m.known.clone(), m.notes.clone());
                 for n in g().nodes() {
                     for l in &n.learn_by {
-                        if l.action == ActionKind::Dig || m.can_craft(g(), &l.what) {
+                        let possible = match l.action {
+                            ActionKind::Dig => diggable(&m, &l.what),
+                            ActionKind::Craft => m.can_craft(g(), &l.what),
+                        };
+                        if possible {
                             m.act(g(), l.action, &l.what);
                         }
                     }

@@ -16,7 +16,7 @@ xp = 3
 id = "shelter"
 domain = "survival"
 title = "Shelter"
-summary = "Packed earth, sand and snow conduct heat poorly; walls and a roof of them cut the wind and hold warmth. Fresh snow is mostly trapped air, which is why it insulates."
+summary = "Walls of packed earth or sand cut the wind, and their mass evens out heat between day and night. Fresh snow is mostly trapped air, so a snow shelter insulates well."
 requires = []
 unlocks = { recipes = ["block:10", "block:2", "block:11"] }
 learn_by = [
@@ -30,7 +30,7 @@ xp = 3
 id = "water_filtering"
 domain = "survival"
 title = "Clean water"
-summary = "Sand and charcoal filters remove particles, and charcoal adsorbs many dissolved organics; bringing water to a rolling boil kills pathogens. Melted ice and snow are cleaner sources than standing water."
+summary = "Sand and charcoal filters remove particles, and charcoal adsorbs many dissolved organics; neither reliably removes pathogens, but bringing water to a rolling boil kills them."
 requires = ["fire"]
 unlocks = { recipes = ["flask"] }
 learn_by = [
