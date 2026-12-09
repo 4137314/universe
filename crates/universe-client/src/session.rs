@@ -214,6 +214,8 @@ fn restore(
     }
     *possessions = s.possessions.clone();
     memory.0 = s.knowledge.clone().unwrap_or_else(Mind::legacy);
+    // Moves every survivor knows, for minds saved before athletics existed.
+    memory.0.grant_innate(Graph::embedded());
     *equipment = Equipment {
         helmet: s.helmet,
         wrist: s.wrist,

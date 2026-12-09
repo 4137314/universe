@@ -1,4 +1,6 @@
-//! Survival stats: health and suit energy.
+//! Survival stats: health, suit energy and stamina.
+
+use universe_procgen::moves::{STAMINA_DELAY, STAMINA_MAX, STAMINA_REGEN};
 
 /// Most health and energy a player has.
 pub const MAX: f32 = 100.0;
@@ -18,6 +20,10 @@ const IMPACT_DAMAGE: f32 = 5.0;
 pub struct Vitals {
     pub health: f32,
     pub energy: f32,
+    /// Breath for moves (rolls, flips, strikes); not saved.
+    pub stamina: f32,
+    /// Seconds since stamina was last spent.
+    pub rested: f32,
 }
 
 impl Default for Vitals {
@@ -25,6 +31,8 @@ impl Default for Vitals {
         Self {
             health: MAX,
             energy: MAX,
+            stamina: STAMINA_MAX,
+            rested: STAMINA_DELAY,
         }
     }
 }
@@ -48,12 +56,33 @@ impl Vitals {
         self.health = self.health.clamp(0.0, MAX);
     }
 
-    /// Applies fall damage for a landing at `speed` voxels/s.
-    pub fn land(&mut self, speed: f32) {
+    /// Fall damage for a landing at `speed` voxels/s, times `factor` (a
+    /// landing roll takes less).
+    pub fn land_scaled(&mut self, speed: f32, factor: f32) {
         let excess = speed - SAFE_IMPACT;
         if excess > 0.0 {
-            self.health = (self.health - excess * IMPACT_DAMAGE).max(0.0);
+            self.health = (self.health - excess * IMPACT_DAMAGE * factor).max(0.0);
         }
+    }
+
+    /// Spends stamina if there is enough; false (and nothing spent) if not.
+    pub fn spend_stamina(&mut self, amount: f32) -> bool {
+        if self.stamina < amount {
+            return false;
+        }
+        if amount > 0.0 {
+            self.stamina -= amount;
+            self.rested = 0.0;
+        }
+        true
+    }
+
+    /// Catches breath: stamina returns once `STAMINA_DELAY` has passed.
+    pub fn rest(&mut self, dt: f32) {
+        let before = self.rested;
+        self.rested += dt;
+        let regen = (self.rested - before.max(STAMINA_DELAY)).max(0.0);
+        self.stamina = (self.stamina + regen * STAMINA_REGEN).min(STAMINA_MAX);
     }
 
     /// Takes `amount` damage.
@@ -92,6 +121,34 @@ pub fn compass(yaw: f32) -> (&'static str, u32) {
 mod tests {
     use super::*;
     use std::f32::consts::FRAC_PI_2;
+    use universe_procgen::moves::{LANDING_FACTOR, STAMINA_MAX};
+
+    #[test]
+    fn stamina_regens_after_delay() {
+        let mut v = Vitals::default();
+        assert!(v.spend_stamina(60.0));
+        assert!(!v.spend_stamina(50.0), "only 40 left");
+        v.rest(0.5);
+        assert!((v.stamina - 40.0).abs() < 1e-3, "still resting");
+        v.rest(0.5);
+        assert!(v.stamina > 40.0);
+        for _ in 0..100 {
+            v.rest(0.1);
+        }
+        assert!((v.stamina - STAMINA_MAX).abs() < 1e-6);
+    }
+
+    #[test]
+    fn landing_roll_cuts_fall_damage() {
+        let (mut a, mut b) = (Vitals::default(), Vitals::default());
+        a.land_scaled(SAFE_IMPACT + 10.0, 1.0);
+        b.land_scaled(SAFE_IMPACT + 10.0, LANDING_FACTOR);
+        let (da, db) = (MAX - a.health, MAX - b.health);
+        assert!(
+            da > 0.0 && (db - da * LANDING_FACTOR).abs() < 1e-3,
+            "{da} {db}"
+        );
+    }
 
     #[test]
     fn sprinting_drains_then_regenerates() {
@@ -126,11 +183,11 @@ mod tests {
     #[test]
     fn only_hard_landings_hurt() {
         let mut v = Vitals::default();
-        v.land(SAFE_IMPACT);
+        v.land_scaled(SAFE_IMPACT, 1.0);
         assert_eq!(v.health, MAX);
-        v.land(SAFE_IMPACT + 4.0);
+        v.land_scaled(SAFE_IMPACT + 4.0, 1.0);
         assert!((v.health - (MAX - 4.0 * IMPACT_DAMAGE)).abs() < 1e-3);
-        v.land(1000.0);
+        v.land_scaled(1000.0, 1.0);
         assert!(v.dead());
     }
 

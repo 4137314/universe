@@ -101,7 +101,7 @@ fn animate(
     vitals: Res<Vitals>,
     inventory: Res<Inventory>,
     assets: Res<SurvivorAssets>,
-    mut shots: ResMut<OneShots>,
+    (mut shots, moves): (ResMut<OneShots>, Res<crate::moves::Moves>),
     mut avatar: Single<&mut Survivor, With<Avatar>>,
     mut last: Local<Option<(f32, f32, bool)>>,
 ) {
@@ -124,6 +124,7 @@ fn animate(
         aiming: armed && speed < 0.5,
         fall_speed: -body.vel[1],
         dead: vitals.dead(),
+        act: moves.current(),
     };
     avatar.look_pitch = player.pitch;
     avatar.yaw_rate = turn_rate(yaw, player.yaw, dt);

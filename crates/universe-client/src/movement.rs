@@ -119,6 +119,33 @@ pub fn head_bob(distance: f32, pace: f32) -> (f32, f32) {
     )
 }
 
+/// Seconds until a body `drop` voxels above the ground, falling at
+/// `down` voxels/s, touches down under `gravity`.
+#[must_use]
+pub fn time_to_ground(drop: f32, down: f32, gravity: f32) -> f32 {
+    if drop <= 0.0 {
+        return 0.0;
+    }
+    if gravity <= f32::EPSILON {
+        return if down > 0.0 {
+            drop / down
+        } else {
+            f32::INFINITY
+        };
+    }
+    (-down + (down * down + 2.0 * gravity * drop).sqrt()) / gravity
+}
+
+/// A move's velocity in the body's frame [right, up, forward] turned to the
+/// world for a body facing `yaw` (forward is -Z at yaw 0).
+#[must_use]
+pub fn to_world(local: [f32; 3], yaw: f32) -> [f32; 3] {
+    let (s, c) = yaw.sin_cos();
+    // forward = (-sin, 0, -cos), right = (cos, 0, -sin)
+    let [r, up, f] = local;
+    [r * c - f * s, up, -r * s - f * c]
+}
+
 /// Exponential approach of `current` to `target` at `rate` per second:
 /// frame-rate independent smoothing for camera effects.
 #[must_use]
@@ -184,6 +211,26 @@ mod tests {
             assert!(v <= last);
             last = v;
         }
+    }
+
+    #[test]
+    fn time_to_ground_solves_the_fall() {
+        assert!(time_to_ground(0.0, 3.0, 25.0).abs() < 1e-6);
+        assert!((time_to_ground(5.0, 0.0, 10.0) - 1.0).abs() < 1e-5);
+        assert!(time_to_ground(5.0, 10.0, 10.0) < 1.0, "already falling");
+    }
+
+    #[test]
+    fn moves_turn_with_the_body() {
+        let w = to_world([0.0, 2.0, 4.0], 0.0);
+        assert!(
+            (w[2] + 4.0).abs() < 1e-5 && (w[1] - 2.0).abs() < 1e-6,
+            "forward is -Z: {w:?}"
+        );
+        let w = to_world([3.0, 0.0, 0.0], 0.0);
+        assert!((w[0] - 3.0).abs() < 1e-5, "right is +X: {w:?}");
+        let w = to_world([0.0, 0.0, 1.0], std::f32::consts::FRAC_PI_2);
+        assert!((w[0] + 1.0).abs() < 1e-5, "turned left: {w:?}");
     }
 
     const DT: f32 = 1.0 / 60.0;

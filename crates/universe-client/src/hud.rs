@@ -19,6 +19,7 @@ use crate::knowledge::Equipment;
 use crate::player::Player;
 use crate::session::SaveNotice;
 use crate::vitals::{MAX, Vitals, compass};
+use universe_procgen::moves::STAMINA_MAX;
 
 const CYAN: Color = Color::srgb(0.3, 1.0, 1.0);
 const MAGENTA: Color = Color::srgb(1.0, 0.25, 0.8);
@@ -34,6 +35,13 @@ struct HealthFill;
 
 #[derive(Component)]
 struct EnergyFill;
+
+/// The stamina bar's fill, under the vitals.
+#[derive(Component)]
+struct StaminaFill;
+
+/// Stamina: pale yellow-green, apart from energy's cyan.
+const STAMINA: Color = Color::srgb(0.75, 0.95, 0.4);
 
 /// Food and water reserves.
 #[derive(Component)]
@@ -63,6 +71,7 @@ impl Plugin for HudPlugin {
             Update,
             (
                 vitals,
+                stamina_bar,
                 needs,
                 heading,
                 hotbar,
@@ -267,6 +276,8 @@ fn spawn_vitals(commands: &mut Commands) {
     commands.entity(food).insert(NeedFill(false));
     let water = fill(commands, Color::srgb(0.3, 0.55, 1.0));
     commands.entity(water).insert(NeedFill(true));
+    let stamina = fill(commands, STAMINA);
+    commands.entity(stamina).insert(StaminaFill);
     commands
         .spawn((
             Node {
@@ -285,6 +296,7 @@ fn spawn_vitals(commands: &mut Commands) {
             bar(p, "EN", CYAN, energy);
             bar(p, "FD", Color::srgb(0.95, 0.65, 0.2), food);
             bar(p, "H2O", Color::srgb(0.3, 0.55, 1.0), water);
+            bar(p, "ST", STAMINA, stamina);
         });
 }
 
@@ -463,6 +475,12 @@ fn vitals(
     if v.is_changed() {
         health.width = percent(100.0 * v.health / MAX);
         energy.width = percent(100.0 * v.energy / MAX);
+    }
+}
+
+fn stamina_bar(v: Res<Vitals>, mut bar: Single<&mut Node, With<StaminaFill>>) {
+    if v.is_changed() {
+        bar.width = percent(100.0 * v.stamina / STAMINA_MAX);
     }
 }
 

@@ -25,7 +25,7 @@ use crate::settings::Settings;
 use crate::settings_ui::ConsoleOpen;
 use crate::vitals::Vitals;
 
-const HALF: [f32; 3] = [0.3, 0.9, 0.3];
+pub(crate) const HALF: [f32; 3] = [0.3, 0.9, 0.3];
 /// Eye height above the body centre.
 const EYE: f32 = 0.7;
 const WALK: f32 = 4.5;
@@ -111,7 +111,9 @@ impl Plugin for PlayerPlugin {
                 (
                     grab_cursor,
                     toggle_noclip,
-                    (look, walk, camera_feel).chain().in_set(PlayerMove),
+                    (look, crate::moves::perform, walk, camera_feel)
+                        .chain()
+                        .in_set(PlayerMove),
                 )
                     .in_set(InWorld),
             );
@@ -223,7 +225,7 @@ fn walk(
     map: Res<Keymap>,
     world: Res<WorldGen>,
     console: Option<Res<ConsoleOpen>>,
-    mut vitals: ResMut<Vitals>,
+    (mut vitals, mut moves): (ResMut<Vitals>, ResMut<crate::moves::Moves>),
     mut query: Single<(&mut Player, &mut Transform)>,
 ) {
     let (player, transform) = &mut *query;
@@ -265,15 +267,18 @@ fn walk(
         let sprinting = sprint && vitals.can_sprint() && player.slide.is_none();
         player.sprinting = sprinting;
         let speed = if sprinting { SPRINT } else { WALK };
-        let [vx, vz] = accelerate(
-            [body.vel[0], body.vel[2]],
-            [wish.x, wish.z],
-            speed,
-            body.grounded,
-            dt,
-        );
-        body.vel[0] = vx;
-        body.vel[2] = vz;
+        // A roll or a flip carries the body; steering waits for it to end.
+        if !moves.driving {
+            let [vx, vz] = accelerate(
+                [body.vel[0], body.vel[2]],
+                [wish.x, wish.z],
+                speed,
+                body.grounded,
+                dt,
+            );
+            body.vel[0] = vx;
+            body.vel[2] = vz;
+        }
         let crouch = keys.just_pressed(map.key(Action::Descend)) && console.is_none();
         player.slide = slide(player.slide, body, sprinting, crouch, dt);
         let reaching = input.forward && held(map.key(Action::Jump));
@@ -285,7 +290,7 @@ fn walk(
         if player.jump.tick(
             dt,
             body.grounded,
-            keys.just_pressed(map.key(Action::Jump)) && console.is_none(),
+            keys.just_pressed(map.key(Action::Jump)) && console.is_none() && !moves.took_jump,
         ) {
             body.vel[1] = JUMP;
             body.grounded = false;
@@ -295,7 +300,8 @@ fn walk(
             world.voxel(x, y, z).is_solid()
         });
         if body.grounded && !was_grounded {
-            vitals.land(falling);
+            // Paid next frame, when a landing roll may soften it.
+            moves.landed = Some(falling);
         }
         let in_lava = touches(body, &world, Voxel::LAVA);
         let sprinting = sprinting || player.climbing;

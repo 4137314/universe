@@ -18,6 +18,7 @@ mod knowledge;
 mod menu;
 mod models;
 mod movement;
+mod moves;
 mod needs;
 mod network;
 mod peers;

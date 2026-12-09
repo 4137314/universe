@@ -31,10 +31,13 @@ pub enum Action {
     Screenshot,
     Settings,
     Save,
+    Dodge,
+    Melee,
+    Reload,
 }
 
 impl Action {
-    pub const ALL: [Action; 18] = [
+    pub const ALL: [Action; 21] = [
         Action::Forward,
         Action::Back,
         Action::Left,
@@ -53,6 +56,9 @@ impl Action {
         Action::Screenshot,
         Action::Settings,
         Action::Save,
+        Action::Dodge,
+        Action::Melee,
+        Action::Reload,
     ];
 
     /// The name used in `settings.toml` and `:map`.
@@ -77,6 +83,9 @@ impl Action {
             Action::Screenshot => "screenshot",
             Action::Settings => "settings",
             Action::Save => "save",
+            Action::Dodge => "dodge",
+            Action::Melee => "melee",
+            Action::Reload => "reload",
         }
     }
 
@@ -105,6 +114,9 @@ impl Action {
             Action::Screenshot => KeyCode::F12,
             Action::Settings => KeyCode::F10,
             Action::Save => KeyCode::F6,
+            Action::Dodge => KeyCode::AltLeft,
+            Action::Melee => KeyCode::KeyF,
+            Action::Reload => KeyCode::KeyR,
         }
     }
 }
@@ -293,6 +305,15 @@ mod tests {
             let k = Keymap::default().key(a);
             assert_eq!(parse_key(&key_name(k)), Some(k), "{a:?} round trip");
         }
+    }
+
+    #[test]
+    fn moves_have_their_keys() {
+        let map = Keymap::default();
+        assert_eq!(Action::from_name("dodge"), Some(Action::Dodge));
+        assert_eq!(map.key(Action::Dodge), KeyCode::AltLeft);
+        assert_eq!(map.key(Action::Melee), KeyCode::KeyF);
+        assert_eq!(map.key(Action::Reload), KeyCode::KeyR);
     }
 
     #[test]

@@ -28,6 +28,16 @@ pub fn wall_ahead(body: &Body, dir: [f32; 2], solid: impl Fn(i32, i32, i32) -> b
     solid(x, chest.floor() as i32, z) || solid(x, (chest + 0.5).floor() as i32, z)
 }
 
+/// Whether a knee-high block stands in front with room above it: something
+/// to vault over rather than climb.
+#[must_use]
+pub fn low_obstacle(body: &Body, dir: [f32; 2], solid: impl Fn(i32, i32, i32) -> bool) -> bool {
+    let (x, z) = ahead(body, dir);
+    let (x, z) = (x.floor() as i32, z.floor() as i32);
+    let feet = (body.pos[1] - f64::from(body.half[1]) + 0.01).floor() as i32;
+    solid(x, feet, z) && !solid(x, feet + 1, z) && !solid(x, feet + 2, z)
+}
+
 /// Where the body would stand after pulling itself over the ledge in front
 /// (centre position), if the ledge is within [`MANTLE`] of the feet and
 /// there is room to stand on it.
@@ -67,6 +77,19 @@ mod tests {
     use super::*;
 
     const HALF: [f32; 3] = [0.3, 0.9, 0.3];
+
+    #[test]
+    fn low_obstacles_are_vaulted_not_walls() {
+        let body = standing(0.5, 0.5);
+        // A one-block step ahead (+x), clear above: vault.
+        let step = |x: i32, y: i32, _z: i32| y < 0 || (x == 1 && y == 0);
+        assert!(low_obstacle(&body, [1.0, 0.0], step));
+        // A wall two blocks high: no vault.
+        let wall = |x: i32, y: i32, _z: i32| y < 0 || (x == 1 && y <= 1);
+        assert!(!low_obstacle(&body, [1.0, 0.0], wall));
+        // Nothing ahead.
+        assert!(!low_obstacle(&body, [1.0, 0.0], |_, y, _| y < 0));
+    }
 
     /// A body standing on the floor (y = 0 is the top of the floor) at x, z.
     fn standing(x: f64, z: f64) -> Body {

@@ -1,6 +1,8 @@
 //! Which survivor clip plays, how locomotion blends, and how fast: pure
 //! decisions, tested without Bevy. `rig.rs` applies them.
 
+use universe_procgen::moves::{MoveId, MoveTable};
+
 /// The clips in `assets/models/survivor.glb` (see `assets/specs/survivor.toml`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Clip {
@@ -26,10 +28,31 @@ pub enum Clip {
     Interact,
     Dig,
     Craft,
+    Roll,
+    DodgeLeft,
+    DodgeRight,
+    DodgeBack,
+    FlipFront,
+    FlipBack,
+    FlipLeft,
+    FlipRight,
+    LandRoll,
+    Melee1,
+    Melee2,
+    Melee3,
+    HeavyCharge,
+    HeavyRelease,
+    Reload,
+    Holster,
+    Draw,
+    Stagger,
+    Knockdown,
+    GetUp,
+    DieBack,
 }
 
 impl Clip {
-    pub const ALL: [Clip; 22] = [
+    pub const ALL: [Clip; 43] = [
         Clip::Idle,
         Clip::Walk,
         Clip::Run,
@@ -52,6 +75,27 @@ impl Clip {
         Clip::Interact,
         Clip::Dig,
         Clip::Craft,
+        Clip::Roll,
+        Clip::DodgeLeft,
+        Clip::DodgeRight,
+        Clip::DodgeBack,
+        Clip::FlipFront,
+        Clip::FlipBack,
+        Clip::FlipLeft,
+        Clip::FlipRight,
+        Clip::LandRoll,
+        Clip::Melee1,
+        Clip::Melee2,
+        Clip::Melee3,
+        Clip::HeavyCharge,
+        Clip::HeavyRelease,
+        Clip::Reload,
+        Clip::Holster,
+        Clip::Draw,
+        Clip::Stagger,
+        Clip::Knockdown,
+        Clip::GetUp,
+        Clip::DieBack,
     ];
 
     /// The animation's name in the glTF.
@@ -80,6 +124,27 @@ impl Clip {
             Clip::Interact => "interact",
             Clip::Dig => "dig",
             Clip::Craft => "craft",
+            Clip::Roll => "roll",
+            Clip::DodgeLeft => "dodge_left",
+            Clip::DodgeRight => "dodge_right",
+            Clip::DodgeBack => "dodge_back",
+            Clip::FlipFront => "flip_front",
+            Clip::FlipBack => "flip_back",
+            Clip::FlipLeft => "flip_left",
+            Clip::FlipRight => "flip_right",
+            Clip::LandRoll => "land_roll",
+            Clip::Melee1 => "melee_1",
+            Clip::Melee2 => "melee_2",
+            Clip::Melee3 => "melee_3",
+            Clip::HeavyCharge => "heavy_charge",
+            Clip::HeavyRelease => "heavy_release",
+            Clip::Reload => "reload",
+            Clip::Holster => "holster",
+            Clip::Draw => "draw",
+            Clip::Stagger => "stagger",
+            Clip::Knockdown => "knockdown",
+            Clip::GetUp => "get_up",
+            Clip::DieBack => "die_back",
         }
     }
 
@@ -99,7 +164,38 @@ impl Clip {
                 | Clip::Dig
                 | Clip::Craft
                 | Clip::AimRifle
+                | Clip::HeavyCharge
         )
+    }
+
+    /// The clip for a move: the one named in `assets/moves.toml`.
+    ///
+    /// # Panics
+    /// If the table names a clip this enum lacks (a test pins it).
+    #[must_use]
+    pub fn for_move(m: MoveId) -> Clip {
+        let name = &MoveTable::embedded().get(m).clip;
+        Clip::ALL
+            .into_iter()
+            .find(|c| c.name() == name)
+            .unwrap_or_else(|| panic!("no clip {name}"))
+    }
+
+    /// An older clip shown while an asset lacks this one; itself for those.
+    #[must_use]
+    pub fn stand_in(self) -> Clip {
+        match self {
+            Clip::Roll | Clip::DodgeLeft | Clip::DodgeRight => Clip::Slide,
+            Clip::DodgeBack | Clip::GetUp => Clip::LandSoft,
+            Clip::FlipFront | Clip::FlipBack | Clip::FlipLeft | Clip::FlipRight => Clip::Jump,
+            Clip::LandRoll | Clip::Knockdown => Clip::LandHard,
+            Clip::Melee1 | Clip::Melee2 | Clip::Melee3 | Clip::HeavyRelease => Clip::Melee,
+            Clip::HeavyCharge => Clip::AimRifle,
+            Clip::Reload | Clip::Holster | Clip::Draw => Clip::Interact,
+            Clip::Stagger => Clip::HitFront,
+            Clip::DieBack => Clip::Die,
+            other => other,
+        }
     }
 
     /// Index in `Clip::ALL`.
@@ -164,6 +260,8 @@ pub struct BodyState {
     /// Downward speed, m/s (positive when falling).
     pub fall_speed: f32,
     pub dead: bool,
+    /// The move or reaction under way, if any.
+    pub act: Option<MoveId>,
 }
 
 /// Blend weights of idle, walk, run and sprint for a ground speed: linear
@@ -205,7 +303,13 @@ pub fn select(state: &BodyState) -> Clip {
     // Faster than this downward, a jump has turned into a fall (m/s).
     const FALLING: f32 = 2.0;
     if state.dead {
-        Clip::Die
+        if state.act == Some(MoveId::DieBack) {
+            Clip::DieBack
+        } else {
+            Clip::Die
+        }
+    } else if let Some(m) = state.act {
+        Clip::for_move(m)
     } else if state.mantling {
         Clip::Mantle
     } else if state.sliding {
@@ -315,7 +419,7 @@ pub fn restart(before: Shown, now: Shown) -> bool {
 }
 
 /// Target weights with every clip the asset lacks (`has` is false) moved
-/// onto idle, so a missing clip shows a standing pose, never a T-pose.
+/// onto its stand-in, else idle, so a missing clip never shows a T-pose.
 #[must_use]
 pub fn fallback(
     mut weights: [f32; Clip::ALL.len()],
@@ -323,7 +427,10 @@ pub fn fallback(
 ) -> [f32; Clip::ALL.len()] {
     for clip in Clip::ALL {
         if clip != Clip::Idle && !has(clip) {
-            weights[Clip::Idle.index()] += std::mem::take(&mut weights[clip.index()]);
+            let to = Some(clip.stand_in())
+                .filter(|&c| c != clip && has(c))
+                .unwrap_or(Clip::Idle);
+            weights[to.index()] += std::mem::take(&mut weights[clip.index()]);
         }
     }
     weights
@@ -332,6 +439,48 @@ pub fn fallback(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use universe_procgen::moves::{MoveId, MoveTable};
+
+    #[test]
+    fn moves_select_their_clip() {
+        for m in MoveId::ALL {
+            assert_eq!(Clip::for_move(m).name(), MoveTable::embedded().get(m).clip);
+            let s = BodyState {
+                act: Some(m),
+                speed: 5.0,
+                grounded: true,
+                ..BodyState::default()
+            };
+            if !matches!(m, MoveId::Die | MoveId::DieBack) {
+                assert_eq!(select(&s), Clip::for_move(m), "{m:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn dead_beats_moves() {
+        let mut s = BodyState {
+            dead: true,
+            act: Some(MoveId::FlipFront),
+            ..BodyState::default()
+        };
+        assert_eq!(select(&s), Clip::Die);
+        s.act = Some(MoveId::DieBack);
+        assert_eq!(select(&s), Clip::DieBack);
+    }
+
+    #[test]
+    fn missing_new_clips_borrow_an_old_one() {
+        let old = |c: Clip| c.stand_in() == c;
+        assert_eq!(Clip::ALL.iter().filter(|&&c| !old(c)).count(), 21);
+        let mut w = [0.0; Clip::ALL.len()];
+        w[Clip::Roll.index()] = 1.0;
+        let out = fallback(w, old);
+        assert!((out[Clip::Slide.index()] - 1.0).abs() < 1e-6);
+        for c in Clip::ALL {
+            assert!(old(c.stand_in()), "{c:?} stands in with a new clip");
+        }
+    }
 
     #[test]
     fn blend_weights_are_a_partition() {
@@ -369,6 +518,7 @@ mod tests {
             ..BodyState::default()
         };
         let every = BodyState {
+            act: None,
             dead: true,
             mantling: true,
             sliding: true,
@@ -521,7 +671,8 @@ mod tests {
                 .collect()
         };
         let (animations, nodes) = (names("animations"), names("nodes"));
-        for clip in Clip::ALL {
+        // TODO(forge, plan Task 6): every clip, once the move clips are authored.
+        for clip in Clip::ALL.into_iter().filter(|c| c.stand_in() == *c) {
             assert!(animations.iter().any(|a| a == clip.name()), "clip {clip:?}");
         }
         for bone in BONES {

@@ -250,7 +250,7 @@ pub struct KnowledgePlugin {
 impl Plugin for KnowledgePlugin {
     fn build(&self, app: &mut App) {
         // The wreck is the other half of the survivor's start.
-        app.add_plugins(crate::wreck::WreckPlugin);
+        app.add_plugins((crate::wreck::WreckPlugin, crate::moves::MovesPlugin));
         if self.sandbox {
             app.insert_resource(Sandbox);
         }
