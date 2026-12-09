@@ -128,7 +128,7 @@ Rules:
   - an artefact that teaches it is studied (section 3);
   - it is a starting memory (section 2).
 - **Locked progress is kept.** Experience and artefacts gathered for a node whose prerequisites are missing are kept as *notes*. The node completes as soon as its prerequisites do.
-- **Size.** About 50 nodes in the first data set, enough to reach a full ship repair. The exact list is left to the builder, within the rules above. Sources are real-world processes: bloomery iron, the Hall-Héroult process for aluminium (needs electricity), silicon purification, PN junctions, electrolysis, nuclear thermal rockets.
+- **Size.** About 50 nodes in the first data set, enough to reach a full ship repair. The exact list is left to the builder, within the rules above. Sources are real-world processes: bloomery iron, the Hall-Héroult process for aluminium (needs electricity), silicon purification, p-n junctions, electrolysis, nuclear thermal rockets.
 
 **Validation** (Rust tests over the embedded data):
 
