@@ -1,0 +1,104 @@
+# The survivor: the one protagonist everyone plays.
+# Lengths in metres. Blender Z-up, facing +Y (glTF: Y-up, facing -Z).
+name = "survivor"
+seed = 7
+height_m = 1.9
+lods = [12000, 3000, 800]
+
+[proportions]
+hip_width = 0.11
+thigh = 0.40
+shin = 0.38
+ankle = 0.26
+foot = 0.11
+toe = 0.07
+shoulder_width = 0.20
+upperarm = 0.31
+forearm = 0.28
+hand = 0.09
+finger = 0.06
+crest = 0.16
+tail = 0.15
+
+[palette] # linear RGB
+skin = [0.18, 0.32, 0.30]
+suit = [0.10, 0.09, 0.08]
+plate = [0.35, 0.33, 0.30]
+accent = [0.10, 0.70, 0.90]
+
+[[clip]]
+name = "idle"
+family = "locomotion"
+loop = true
+[[clip]]
+name = "walk"
+family = "locomotion"
+loop = true
+[[clip]]
+name = "run"
+family = "locomotion"
+loop = true
+[[clip]]
+name = "sprint"
+family = "locomotion"
+loop = true
+[[clip]]
+name = "crouch_walk"
+family = "locomotion"
+loop = true
+[[clip]]
+name = "jump"
+family = "air"
+[[clip]]
+name = "fall"
+family = "air"
+loop = true
+[[clip]]
+name = "land_soft"
+family = "air"
+[[clip]]
+name = "land_hard"
+family = "air"
+[[clip]]
+name = "climb"
+family = "parkour"
+loop = true
+[[clip]]
+name = "mantle"
+family = "parkour"
+[[clip]]
+name = "slide"
+family = "parkour"
+[[clip]]
+name = "vault"
+family = "parkour"
+[[clip]]
+name = "aim_rifle"
+family = "combat"
+loop = true
+[[clip]]
+name = "fire"
+family = "combat"
+[[clip]]
+name = "melee"
+family = "combat"
+[[clip]]
+name = "hit_front"
+family = "combat"
+[[clip]]
+name = "hit_back"
+family = "combat"
+[[clip]]
+name = "die"
+family = "combat"
+[[clip]]
+name = "interact"
+family = "work"
+[[clip]]
+name = "dig"
+family = "work"
+loop = true
+[[clip]]
+name = "craft"
+family = "work"
+loop = true
