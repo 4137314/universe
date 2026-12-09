@@ -55,12 +55,30 @@ def main(argv):
     ap = argparse.ArgumentParser()
     ap.add_argument("--spec", required=True)
     ap.add_argument("--out", required=True)
+    ap.add_argument("--clip", action="append", default=[], help="side-view contact sheet of a clip")
+    ap.add_argument("--frames", type=int, default=6)
     args = ap.parse_args(argv)
     built = build.run(args.spec)
     for o in list(bpy.data.objects):
         if o.name.startswith("survivor_lod") and o.name != "survivor_lod0":
             o.hide_render = True
-    print("forge preview:", shoot(args.out))
+    if not args.clip:
+        print("forge preview:", shoot(args.out))
+        return
+    from forge import motion
+
+    rig = built["rig"]
+    actions = {a.name: a for a in motion.build_all(built["spec"], rig, only=args.clip)}
+    paths = []
+    for name in args.clip:
+        act = actions[name]
+        rig.animation_data.action = act
+        start, end = (int(f) for f in act.frame_range)
+        for i in range(args.frames):
+            f = start + (end - start) * i // args.frames
+            bpy.context.scene.frame_set(f)
+            paths += shoot(f"{args.out}.{name}.{i}", (("side", 90),))
+    print("forge preview:", paths)
 
 
 if __name__ == "__main__":
