@@ -45,7 +45,10 @@ technology.
   to the wreck pane, and repair each component once you know how (machining,
   electric motors, plasma, computing, cultivation) with the materials and a
   workbench or fabricator placed next to it. Repaired, it is yours to fuel and
-  fly; nobody sells ships any more. Worlds saved before this keep everything,
+  fly; nobody sells ships any more. Each new world draws who else is left:
+  nobody (the creatures are just animals, and the ruins richer), other
+  survivors' factions to trade with, or natives whose language you decipher
+  (fewer artefacts left lying about). Worlds saved before this keep everything,
   intact cities and shuttle dealers included.
 - **Survive and build.** Mine with real tools (no one-hit breaking), smelt
   and fabricate at workbenches, furnaces and CNC fabricators; eat and drink

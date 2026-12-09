@@ -52,6 +52,10 @@ pub struct WorldState {
     /// The ship this survivor crashed in, until it is repaired.
     #[serde(default)]
     pub wreck: Option<crate::wreck::SavedWreck>,
+    /// Who else is left here; `None` for worlds from before scenarios
+    /// (everything on), or a planet not yet visited.
+    #[serde(default)]
+    pub scenario: Option<universe_procgen::scenario::Scenario>,
     /// World generation: 1 intact cities (older saves), 2 ruins.
     #[serde(default = "first_generation")]
     pub generation: u8,
@@ -210,6 +214,7 @@ pub(crate) mod tests {
             generation: 1,
             wrist: false,
             wreck: None,
+            scenario: None,
             society: Some(universe_procgen::society::Society::generate(
                 universe_core::Seed(1),
                 &["Ix".into(), "Vash".into()],
@@ -225,12 +230,14 @@ pub(crate) mod tests {
         table.remove("helmet");
         table.remove("wrist");
         table.remove("wreck");
+        table.remove("scenario");
         let old: WorldState = toml::from_str(&toml::to_string(&table).unwrap()).unwrap();
         assert_eq!(old.knowledge, None);
         assert_eq!(old.helmet, crate::knowledge::Helmet::Intact);
         assert_eq!(old.generation, 1, "old worlds keep intact cities");
         assert!(!old.wrist);
         assert_eq!(old.wreck, None, "old worlds have no wreck");
+        assert_eq!(old.scenario, None, "old worlds have no scenario switches");
     }
 
     #[test]

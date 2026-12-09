@@ -155,12 +155,18 @@ impl WorldParams {
     }
 
     /// The artefact lying on a sidewalk column, or air.
+    #[must_use]
+    pub fn artefact_at(&self, x: i32, z: i32) -> Voxel {
+        self.artefact(x, z)
+    }
+
     fn artefact(&self, x: i32, z: i32) -> Voxel {
         if !self.ruined() {
             return Voxel::AIR;
         }
         let mut rng = self.seed.derive("artefacts").derive_coords([x, 0, z]).rng();
-        if rng.next_f32() >= ARTEFACT_CHANCE {
+        let chance = ARTEFACT_CHANCE * crate::scenario::Scenario::of(self.seed).artefacts();
+        if rng.next_f32() >= chance {
             return Voxel::AIR;
         }
         match rng.next_f32() {

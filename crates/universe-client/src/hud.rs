@@ -142,12 +142,14 @@ struct StatusLine;
 fn status_line(
     politics: Option<Res<crate::dialogue::Politics>>,
     news: Res<crate::dialogue::News>,
-    equipment: Res<Equipment>,
+    (equipment, session): (Res<Equipment>, Res<crate::session::Session>),
     mut line: Single<&mut Text, With<StatusLine>>,
 ) {
     let mut out = String::new();
     // A cracked helmet still speaks the survivor's thoughts, but shows no status.
-    if let (Some(p), true) = (politics, equipment.modules().status) {
+    // Nobody to trade with when alone: no credits or standing to show.
+    let shown = equipment.modules().status && session.people();
+    if let (Some(p), true) = (politics, shown) {
         out = format!("{:.2} cr   |   {}", p.0.credits, p.0.title());
         let bounty: f32 = p.0.bounty.iter().sum();
         if bounty > 0.0 {

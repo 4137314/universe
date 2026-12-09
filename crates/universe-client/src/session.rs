@@ -6,6 +6,7 @@
 
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
+use universe_procgen::scenario::Scenario;
 
 use bevy::prelude::*;
 use universe_core::Seed;
@@ -38,6 +39,23 @@ pub struct Session {
     pub home: u64,
     /// World generation (1 intact cities, 2 ruins); peers must agree on it.
     pub generation: u8,
+    /// Who else is left here; `None` on worlds from before scenarios.
+    pub scenario: Option<Scenario>,
+}
+
+impl Session {
+    /// Whether factions, dialogue and trade are on (always, on old worlds).
+    #[must_use]
+    pub fn people(&self) -> bool {
+        self.scenario.is_none_or(Scenario::people)
+    }
+}
+
+/// The scenario of a world: the saved one, else drawn from the seed for
+/// ruined worlds; old intact worlds have none.
+#[must_use]
+pub fn scenario_for(saved: Option<Scenario>, generation: u8, seed: u64) -> Option<Scenario> {
+    saved.or_else(|| (generation >= 2).then(|| Scenario::of(Seed(seed))))
 }
 
 /// Saved player state waiting for the player entity to exist.
@@ -66,17 +84,34 @@ impl Plugin for SessionPlugin {
     }
 }
 
+#[cfg(test)]
+mod scenario_tests {
+    use super::scenario_for;
+    use universe_core::Seed;
+    use universe_procgen::scenario::Scenario;
+
+    #[test]
+    fn saved_scenarios_stick_and_old_worlds_have_none() {
+        assert_eq!(scenario_for(None, 1, 5), None);
+        assert_eq!(scenario_for(None, 2, 5), Some(Scenario::of(Seed(5))));
+        let other = Some(Scenario::Natives);
+        assert_eq!(scenario_for(other, 2, 1), other);
+    }
+}
+
 /// Starts a world: loads `dir` if it holds a save, else a fresh one from `seed`.
 pub fn begin(commands: &mut Commands, name: &str, seed: u64, dir: Option<PathBuf>, online: bool) {
     let loaded = dir.as_deref().filter(|d| d.exists()).map(save::load);
     let mut home = None;
     let mut generation = 1;
+    let mut saved = None;
     let seed = match loaded {
         Some(Ok((state, edits))) => {
             info!("loaded world \"{}\" ({} edits)", state.name, edits.len());
             let seed = state.seed;
             home = state.system;
             generation = state.generation;
+            saved = state.scenario;
             commands.insert_resource(WorldGen::generated(Seed(seed), generation, edits));
             commands.insert_resource(Pending(state));
             seed
@@ -94,6 +129,7 @@ pub fn begin(commands: &mut Commands, name: &str, seed: u64, dir: Option<PathBuf
                 online,
                 home: seed,
                 generation,
+                scenario: None,
             });
             return;
         }
@@ -122,6 +158,7 @@ pub fn begin(commands: &mut Commands, name: &str, seed: u64, dir: Option<PathBuf
         online,
         home: home.unwrap_or(seed),
         generation,
+        scenario: scenario_for(saved, generation, seed),
     });
 }
 
@@ -232,6 +269,7 @@ impl Saver<'_, '_> {
             wrist: self.equipment.wrist,
             wreck: self.wreckage.0.clone(),
             generation: session.generation,
+            scenario: session.scenario,
         })
     }
 

@@ -75,7 +75,15 @@ impl Plugin for DialoguePlugin {
 }
 
 /// Politics move on in real time.
-fn politics(time: Res<Time>, politics: Option<ResMut<Politics>>, mut news: ResMut<News>) {
+fn politics(
+    time: Res<Time>,
+    politics: Option<ResMut<Politics>>,
+    mut news: ResMut<News>,
+    session: Res<crate::session::Session>,
+) {
+    if !session.people() {
+        return;
+    }
     news.left = (news.left - time.delta_secs()).max(0.0);
     if let Some(mut p) = politics {
         let lines = p.0.tick(f64::from(time.delta_secs()));

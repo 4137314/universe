@@ -58,6 +58,7 @@ pub fn fresh_destination(from: &crate::save::WorldState) -> crate::save::WorldSt
     let mut fresh = from.clone();
     fresh.society = None;
     fresh.wreck = None;
+    fresh.scenario = None;
     fresh
 }
 
@@ -110,7 +111,10 @@ mod tests {
             wreck: universe_procgen::wreck::Wreck::generate(universe_core::Seed(1)),
             pos: [0.0; 3],
         });
-        assert_eq!(fresh_destination(&from).wreck, None);
+        from.scenario = Some(universe_procgen::scenario::Scenario::Alone);
+        let fresh = fresh_destination(&from);
+        assert_eq!(fresh.wreck, None);
+        assert_eq!(fresh.scenario, None, "a new planet draws its own scenario");
     }
 
     #[test]

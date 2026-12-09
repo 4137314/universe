@@ -164,6 +164,7 @@ mod tests {
             generation: 1,
             wrist: false,
             wreck: None,
+            scenario: None,
         }
     }
 

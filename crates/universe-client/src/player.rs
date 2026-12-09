@@ -128,7 +128,7 @@ fn spawn(
     world: Res<WorldGen>,
     at: Option<Res<SpawnAt>>,
     crash: Option<Res<CrashStart>>,
-    (memory, mut news): (Res<Memory>, ResMut<News>),
+    (memory, mut news, session): (Res<Memory>, ResMut<News>, Res<crate::session::Session>),
 ) {
     let w = &world.world;
     let (x, z) = match (at, crash) {
@@ -136,6 +136,9 @@ fn spawn(
         (None, Some(crash)) => {
             commands.remove_resource::<CrashStart>();
             news.post(&[opening_line(Graph::embedded(), &memory.0)]);
+            if let Some(s) = session.scenario {
+                news.post(&[s.impression().to_owned()]);
+            }
             let (x, z) = crash_site(w, Seed(crash.0));
             // The ship lies a few steps away.
             let (wx, wz) = (x + 5, z + 4);

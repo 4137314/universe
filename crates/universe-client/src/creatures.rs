@@ -294,8 +294,10 @@ fn talk(
     mut aliens: Query<(&mut Alien, &Transform), Without<Dead>>,
     mut lexicon: ResMut<Lexicon>,
     mut speech: Single<(&mut Text, &mut Speech)>,
+    session: Res<crate::session::Session>,
 ) {
-    if !keys.just_pressed(map.key(Action::Talk)) {
+    // Alone: the creatures here are animals, with nothing to say.
+    if !keys.just_pressed(map.key(Action::Talk)) || !session.people() {
         return;
     }
     let origin = eye(&player.body);
