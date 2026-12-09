@@ -1,0 +1,464 @@
+//! Which survivor clip plays, how locomotion blends, and how fast: pure
+//! decisions, tested without Bevy. `rig.rs` applies them.
+
+use std::collections::HashMap;
+
+/// The clips in `assets/models/survivor.glb` (see `assets/specs/survivor.toml`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Clip {
+    Idle,
+    Walk,
+    Run,
+    Sprint,
+    CrouchWalk,
+    Jump,
+    Fall,
+    LandSoft,
+    LandHard,
+    Climb,
+    Mantle,
+    Slide,
+    Vault,
+    AimRifle,
+    Fire,
+    Melee,
+    HitFront,
+    HitBack,
+    Die,
+    Interact,
+    Dig,
+    Craft,
+}
+
+impl Clip {
+    pub const ALL: [Clip; 22] = [
+        Clip::Idle,
+        Clip::Walk,
+        Clip::Run,
+        Clip::Sprint,
+        Clip::CrouchWalk,
+        Clip::Jump,
+        Clip::Fall,
+        Clip::LandSoft,
+        Clip::LandHard,
+        Clip::Climb,
+        Clip::Mantle,
+        Clip::Slide,
+        Clip::Vault,
+        Clip::AimRifle,
+        Clip::Fire,
+        Clip::Melee,
+        Clip::HitFront,
+        Clip::HitBack,
+        Clip::Die,
+        Clip::Interact,
+        Clip::Dig,
+        Clip::Craft,
+    ];
+
+    /// The animation's name in the glTF.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Clip::Idle => "idle",
+            Clip::Walk => "walk",
+            Clip::Run => "run",
+            Clip::Sprint => "sprint",
+            Clip::CrouchWalk => "crouch_walk",
+            Clip::Jump => "jump",
+            Clip::Fall => "fall",
+            Clip::LandSoft => "land_soft",
+            Clip::LandHard => "land_hard",
+            Clip::Climb => "climb",
+            Clip::Mantle => "mantle",
+            Clip::Slide => "slide",
+            Clip::Vault => "vault",
+            Clip::AimRifle => "aim_rifle",
+            Clip::Fire => "fire",
+            Clip::Melee => "melee",
+            Clip::HitFront => "hit_front",
+            Clip::HitBack => "hit_back",
+            Clip::Die => "die",
+            Clip::Interact => "interact",
+            Clip::Dig => "dig",
+            Clip::Craft => "craft",
+        }
+    }
+
+    /// Whether the clip cycles (`loop = true` in the spec); the others
+    /// play once and hold their last frame.
+    #[must_use]
+    pub fn looping(self) -> bool {
+        matches!(
+            self,
+            Clip::Idle
+                | Clip::Walk
+                | Clip::Run
+                | Clip::Sprint
+                | Clip::CrouchWalk
+                | Clip::Fall
+                | Clip::Climb
+                | Clip::Dig
+                | Clip::Craft
+                | Clip::AimRifle
+        )
+    }
+
+    /// Index in `Clip::ALL`.
+    #[must_use]
+    pub fn index(self) -> usize {
+        self as usize
+    }
+
+    /// The clip with this glTF name.
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<Clip> {
+        Clip::ALL.into_iter().find(|c| c.name() == name)
+    }
+}
+
+/// The skeleton standard (`tools/blender/forge/skeleton.py`).
+pub const BONES: [&str; 35] = [
+    "root",
+    "pelvis",
+    "spine_01",
+    "spine_02",
+    "spine_03",
+    "neck",
+    "head",
+    "crest_l",
+    "crest_r",
+    "clavicle_l",
+    "upperarm_l",
+    "forearm_l",
+    "hand_l",
+    "finger_a_l",
+    "finger_b_l",
+    "thigh_l",
+    "shin_l",
+    "ankle_l",
+    "foot_l",
+    "toe_l",
+    "clavicle_r",
+    "upperarm_r",
+    "forearm_r",
+    "hand_r",
+    "finger_a_r",
+    "finger_b_r",
+    "thigh_r",
+    "shin_r",
+    "ankle_r",
+    "foot_r",
+    "toe_r",
+    "tail_01",
+    "tail_02",
+    "tail_03",
+    "tail_04",
+];
+
+/// Ground speeds (m/s) at which idle, walk, run and sprint play alone.
+pub const ANCHORS: [f32; 4] = [0.0, 1.6, 4.5, 7.5];
+
+/// What the body is doing, from the game's point of view.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct BodyState {
+    pub speed: f32,
+    pub grounded: bool,
+    pub crouched: bool,
+    pub climbing: bool,
+    pub mantling: bool,
+    pub sliding: bool,
+    pub aiming: bool,
+    /// Downward speed, m/s (positive when falling).
+    pub fall_speed: f32,
+    pub dead: bool,
+}
+
+/// Blend weights of idle, walk, run and sprint for a ground speed: linear
+/// between neighbouring anchors, clamped at the ends; NaN counts as 0.
+#[must_use]
+pub fn locomotion_weights(speed: f32) -> [f32; 4] {
+    let s = if speed.is_nan() { 0.0 } else { speed };
+    let mut w = [0.0; 4];
+    if s <= ANCHORS[0] {
+        w[0] = 1.0;
+        return w;
+    }
+    for i in 0..3 {
+        if s <= ANCHORS[i + 1] {
+            let k = (s - ANCHORS[i]) / (ANCHORS[i + 1] - ANCHORS[i]);
+            w[i] = 1.0 - k;
+            w[i + 1] = k;
+            return w;
+        }
+    }
+    w[3] = 1.0;
+    w
+}
+
+/// Playback speed of a locomotion clip whose natural ground speed is
+/// `natural` (stride / duration) when the body moves at `speed`, so feet
+/// don't slide; bounded so a clip never crawls or races.
+#[must_use]
+pub fn playback_rate(speed: f32, natural: f32) -> f32 {
+    if natural <= f32::EPSILON || !speed.is_finite() {
+        return 1.0;
+    }
+    (speed / natural).clamp(0.6, 1.6)
+}
+
+/// The base-layer clip for a body state.
+#[must_use]
+pub fn select(state: &BodyState) -> Clip {
+    // Faster than this downward, a jump has turned into a fall (m/s).
+    const FALLING: f32 = 2.0;
+    if state.dead {
+        Clip::Die
+    } else if state.mantling {
+        Clip::Mantle
+    } else if state.sliding {
+        Clip::Slide
+    } else if state.climbing {
+        Clip::Climb
+    } else if !state.grounded {
+        if state.fall_speed > FALLING {
+            Clip::Fall
+        } else {
+            Clip::Jump
+        }
+    } else if state.crouched {
+        Clip::CrouchWalk
+    } else if state.aiming {
+        Clip::AimRifle
+    } else {
+        // The dominant locomotion clip; rig.rs blends its neighbours.
+        let w = locomotion_weights(state.speed);
+        let i = (0..4).fold(0, |b, i| if w[i] > w[b] { i } else { b });
+        [Clip::Idle, Clip::Walk, Clip::Run, Clip::Sprint][i]
+    }
+}
+
+/// Short actions played over the base layer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum OneShot {
+    Fire,
+    Melee,
+    HitFront,
+    HitBack,
+    LandSoft,
+    LandHard,
+    Interact,
+}
+
+impl OneShot {
+    #[must_use]
+    pub fn clip(self) -> Clip {
+        match self {
+            OneShot::Fire => Clip::Fire,
+            OneShot::Melee => Clip::Melee,
+            OneShot::HitFront => Clip::HitFront,
+            OneShot::HitBack => Clip::HitBack,
+            OneShot::LandSoft => Clip::LandSoft,
+            OneShot::LandHard => Clip::LandHard,
+            OneShot::Interact => Clip::Interact,
+        }
+    }
+}
+
+/// A one-shot in progress over the base layer.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Layer {
+    shot: Option<(OneShot, f32)>,
+}
+
+impl Layer {
+    /// Starts `shot`, lasting `duration` seconds (restarts a running one).
+    pub fn play(&mut self, shot: OneShot, duration: f32) {
+        self.shot = Some((shot, duration.max(0.0)));
+    }
+
+    pub fn tick(&mut self, dt: f32) {
+        if let Some((shot, left)) = self.shot {
+            let left = left - dt;
+            // A tolerance so float steps that add up to the duration end it.
+            self.shot = (left > 1e-4).then_some((shot, left));
+        }
+    }
+
+    /// The running one-shot, if any.
+    #[must_use]
+    pub fn shot(self) -> Option<OneShot> {
+        self.shot.map(|(s, _)| s)
+    }
+
+    /// The clip to show: the one-shot while it runs, else `base`.
+    #[must_use]
+    pub fn current(self, base: Clip) -> Clip {
+        self.shot.map_or(base, |(s, _)| s.clip())
+    }
+}
+
+/// A clip's entry, or idle's if the asset lacks it.
+#[must_use]
+pub fn resolve<T>(lookup: &HashMap<Clip, T>, clip: Clip) -> Option<&T> {
+    lookup.get(&clip).or_else(|| lookup.get(&Clip::Idle))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn blend_weights_are_a_partition() {
+        for s in [0.0, 0.8, 1.6, 3.0, 4.5, 6.0, 7.5, 20.0, -1.0, f32::NAN] {
+            let w = locomotion_weights(s);
+            assert!(w.iter().all(|x| x.is_finite() && *x >= 0.0), "{s}: {w:?}");
+            assert!((w.iter().sum::<f32>() - 1.0).abs() < 1e-5, "{s}: {w:?}");
+        }
+        let near = |a: [f32; 4], b: [f32; 4]| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-6);
+        assert!(near(locomotion_weights(0.0), [1.0, 0.0, 0.0, 0.0]));
+        assert!(near(locomotion_weights(20.0), [0.0, 0.0, 0.0, 1.0]));
+        let mid = locomotion_weights(3.05);
+        assert!(
+            (mid[1] - 0.5).abs() < 1e-3 && (mid[2] - 0.5).abs() < 1e-3,
+            "{mid:?}"
+        );
+    }
+
+    #[test]
+    fn playback_matches_ground_speed_within_bounds() {
+        assert!((playback_rate(1.6, 1.6) - 1.0).abs() < 1e-6);
+        assert!((playback_rate(2.0, 1.6) - 1.25).abs() < 1e-6);
+        assert!(playback_rate(100.0, 1.6) <= 1.6);
+        assert!(playback_rate(0.0, 1.6) >= 0.6);
+        assert!(
+            (playback_rate(3.0, 0.0) - 1.0).abs() < 1e-6,
+            "idle has no ground speed"
+        );
+    }
+
+    #[test]
+    fn select_clip_priorities() {
+        let base = BodyState {
+            grounded: true,
+            ..BodyState::default()
+        };
+        let every = BodyState {
+            dead: true,
+            mantling: true,
+            sliding: true,
+            climbing: true,
+            aiming: true,
+            crouched: true,
+            speed: 5.0,
+            fall_speed: 9.0,
+            grounded: false,
+        };
+        assert_eq!(select(&every), Clip::Die);
+        let air = BodyState {
+            grounded: false,
+            ..base
+        };
+        assert_eq!(
+            select(&BodyState {
+                mantling: true,
+                ..air
+            }),
+            Clip::Mantle
+        );
+        assert_eq!(
+            select(&BodyState {
+                sliding: true,
+                aiming: true,
+                ..base
+            }),
+            Clip::Slide
+        );
+        assert_eq!(
+            select(&BodyState {
+                climbing: true,
+                ..air
+            }),
+            Clip::Climb
+        );
+        assert_eq!(
+            select(&BodyState {
+                fall_speed: 1.0,
+                ..air
+            }),
+            Clip::Jump
+        );
+        assert_eq!(
+            select(&BodyState {
+                fall_speed: 5.0,
+                ..air
+            }),
+            Clip::Fall
+        );
+        assert_eq!(
+            select(&BodyState {
+                crouched: true,
+                speed: 2.0,
+                ..base
+            }),
+            Clip::CrouchWalk
+        );
+        assert_eq!(
+            select(&BodyState {
+                aiming: true,
+                ..base
+            }),
+            Clip::AimRifle
+        );
+        assert_eq!(select(&BodyState { speed: 5.0, ..base }), Clip::Run);
+        assert_eq!(select(&base), Clip::Idle);
+    }
+
+    #[test]
+    fn one_shot_returns_to_locomotion() {
+        let mut layer = Layer::default();
+        layer.play(OneShot::Fire, 0.15);
+        assert_eq!(layer.current(Clip::Walk), Clip::Fire);
+        layer.tick(0.1);
+        assert_eq!(layer.current(Clip::Walk), Clip::Fire);
+        layer.tick(0.05);
+        assert_eq!(
+            layer.current(Clip::Walk),
+            Clip::Walk,
+            "ends at its duration"
+        );
+        layer.tick(1.0);
+        assert_eq!(layer.current(Clip::Run), Clip::Run);
+    }
+
+    #[test]
+    fn missing_clip_falls_back() {
+        let lookup: HashMap<Clip, u32> = [(Clip::Idle, 7), (Clip::Walk, 8)].into();
+        assert_eq!(resolve(&lookup, Clip::Walk), Some(&8));
+        assert_eq!(resolve(&lookup, Clip::Vault), Some(&7));
+        assert_eq!(resolve(&HashMap::<Clip, u32>::new(), Clip::Vault), None);
+    }
+
+    #[test]
+    fn embedded_survivor_has_every_clip_and_bone() {
+        let glb = include_bytes!("../../../../assets/models/survivor.glb");
+        assert_eq!(&glb[0..4], b"glTF");
+        let len = u32::from_le_bytes(glb[12..16].try_into().unwrap()) as usize;
+        let gl: serde_json::Value = serde_json::from_slice(&glb[20..20 + len]).unwrap();
+        let names = |key: &str| -> Vec<String> {
+            gl[key]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter_map(|v| v["name"].as_str().map(str::to_owned))
+                .collect()
+        };
+        let (animations, nodes) = (names("animations"), names("nodes"));
+        for clip in Clip::ALL {
+            assert!(animations.iter().any(|a| a == clip.name()), "clip {clip:?}");
+        }
+        for bone in BONES {
+            assert!(nodes.iter().any(|n| n == bone), "bone {bone}");
+        }
+    }
+}

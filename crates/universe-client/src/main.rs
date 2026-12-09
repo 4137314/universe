@@ -3,6 +3,12 @@
 mod audio;
 mod avatar;
 mod bench;
+#[expect(
+    dead_code,
+    unused_imports,
+    reason = "wired into the avatars in the next commit"
+)]
+mod character;
 mod combat;
 mod console;
 mod controls;
@@ -87,6 +93,7 @@ fn main() -> AppExit {
         AtmospherePlugin,
         controls::ControlsPlugin,
         player::PlayerPlugin,
+        character::SurvivorPlugin,
     ))
     .add_plugins((
         interact::InteractPlugin,
