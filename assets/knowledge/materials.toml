@@ -13,6 +13,7 @@ learn_by = [
   { action = "dig", what = "leaf litter", xp = 1 },
 ]
 xp = 6
+memory = "bench"
 
 [[node]]
 # source: Rice, Pottery Analysis, 2nd ed. (2015)
@@ -41,6 +42,7 @@ learn_by = [
   { action = "craft", what = "block:19", xp = 2 },
 ]
 xp = 6
+memory = "viewport"
 
 [[node]]
 # source: Taylor, Cement Chemistry, 2nd ed. (1997)
@@ -69,6 +71,7 @@ learn_by = [
   { action = "dig", what = "aluminium alloy", xp = 1 },
 ]
 xp = 8
+memory = "lathe"
 
 [[node]]
 # source: Encyclopaedia Britannica, "small arm"

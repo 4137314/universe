@@ -16,6 +16,7 @@ learn_by = [
   { action = "dig", what = "topsoil", xp = 1 },
 ]
 xp = 6
+memory = "survey"
 
 [[node]]
 # source: Tylecote, A History of Metallurgy, 2nd ed. (1992)
@@ -30,3 +31,4 @@ learn_by = [
   { action = "dig", what = "basalt", xp = 1 },
 ]
 xp = 8
+memory = "crew"

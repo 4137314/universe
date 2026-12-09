@@ -1,0 +1,52 @@
+# Memories of the accident. Each fragment returns when its node is known.
+# Slots: {ship} {captain} {cause} {crew}, filled from the world seed.
+
+[[fragment]]
+id = "crash"
+node = "fire"
+text = "Smoke. I remember smoke filling the {ship}'s mid-deck and {captain} shouting for the extinguishers. Warmth first: a fire, then clean water, then think."
+
+[[fragment]]
+id = "bench"
+node = "woodworking"
+text = "My hands know this: a bench of planks, like the one in the {ship}'s workshop. A bench, then a furnace; everything else needs them."
+
+[[fragment]]
+id = "survey"
+node = "ore_recognition"
+text = "We surveyed this world from orbit. {captain} marked the dark basalt plains as iron country. Iron is the way back to real tools."
+
+[[fragment]]
+id = "crew"
+node = "iron_smelting"
+text = "The {ship} carried a crew of {crew}. I cannot see their faces yet. With steel I can cut into the wreck and look for them, and for her parts."
+
+[[fragment]]
+id = "viewport"
+node = "glassmaking"
+text = "The viewport cracked first. Then {cause}. Glass and silicon: every instrument aboard was made of both."
+
+[[fragment]]
+id = "bus"
+node = "electricity"
+text = "The {ship}'s power bus ran at 270 volts. If I can make current again, her computer might wake and tell me what happened."
+
+[[fragment]]
+id = "chips"
+node = "semiconductors"
+text = "Everything aboard ran on silicon. A working chip means a wrist computer, and something to read the data drives lying in the ruins."
+
+[[fragment]]
+id = "lathe"
+node = "machining"
+text = "{captain} said the reactor could be rebuilt with a lathe and patience. I have the patience now. I need the lathe."
+
+[[fragment]]
+id = "pumps"
+node = "electric_motors"
+text = "Pumps. The coolant loop died when its pumps stopped. A motor, a pump, a loop: that is how the reactor comes back."
+
+[[fragment]]
+id = "checklist"
+node = "plasma"
+text = "I remember the launch checklist now, line by line: hull, reactor, nozzle, tank, avionics, life support. One by one, and the {ship} flies again."

@@ -10,6 +10,7 @@ requires = []
 unlocks = { recipes = [] }
 learn_by = [{ action = "dig", what = "wood", xp = 1 }]
 xp = 3
+memory = "crash"
 
 [[node]]
 # source: Encyclopaedia Britannica, "igloo"; Sturm et al., J. Glaciology 43 (1997), thermal conductivity of snow

@@ -27,6 +27,7 @@ learn_by = [
   { action = "craft", what = "tool:hammer_drill", xp = 1 },
 ]
 xp = 6
+memory = "checklist"
 
 [[node]]
 # source: Halliday, Resnick and Walker, Fundamentals of Physics, ch. 29-30

@@ -18,6 +18,7 @@ pub mod gltf;
 pub mod knowledge;
 pub mod language;
 pub mod matter;
+pub mod memory;
 pub mod mesh;
 pub mod noise;
 pub mod palette;

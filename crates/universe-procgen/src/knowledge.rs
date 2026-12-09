@@ -295,13 +295,30 @@ impl Mind {
                 *note = (*note + gained).min(n.xp);
             }
         }
+        self.settle(graph)
+    }
+
+    /// Studying an artefact that teaches `id`: all its experience at once,
+    /// kept as notes if its prerequisites are still missing.
+    pub fn study(&mut self, graph: &Graph, id: &str) -> Vec<String> {
+        let Some(n) = graph.get(id) else {
+            return Vec::new();
+        };
+        if self.knows(id) {
+            return Vec::new();
+        }
+        self.notes.insert(n.id.clone(), n.xp.max(1));
+        self.settle(graph)
+    }
+
+    /// Completes every node whose notes suffice, in dependency order.
+    fn settle(&mut self, graph: &Graph) -> Vec<String> {
         // Completing one node may complete others that were waiting on it.
         let mut learnt = Vec::new();
         loop {
             let ready = graph.nodes().iter().find(|n| {
                 !self.known.contains(&n.id)
-                    && n.xp > 0
-                    && self.notes.get(&n.id).is_some_and(|&x| x >= n.xp)
+                    && self.notes.get(&n.id).is_some_and(|&x| x >= n.xp.max(1))
                     && self.learnable(graph, &n.id)
             });
             let Some(n) = ready else { break };
@@ -640,6 +657,25 @@ mod tests {
         }
         m.known.insert("iron_smelting".into());
         assert!(m.can_craft(g(), "tool:pickaxe"));
+    }
+
+    #[test]
+    fn studying_without_prerequisites_keeps_notes() {
+        let mut m = knowing(&["fire", "shelter", "water_filtering"]);
+        assert!(m.study(g(), "iron_smelting").is_empty());
+        assert_eq!(m.notes.get("iron_smelting"), Some(&8));
+    }
+
+    #[test]
+    fn study_completes_when_possible() {
+        let mut m = knowing(&["fire", "shelter", "water_filtering"]);
+        assert_eq!(m.study(g(), "woodworking"), vec!["woodworking".to_owned()]);
+        assert!(m.study(g(), "woodworking").is_empty(), "already known");
+    }
+
+    #[test]
+    fn legacy_studies_nothing() {
+        assert!(Mind::legacy().study(g(), "lasers").is_empty());
     }
 
     #[test]
