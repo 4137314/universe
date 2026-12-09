@@ -28,6 +28,9 @@ pub const MELEE_REACH: f32 = 1.8;
 /// Reach of a heavy strike, metres.
 pub const HEAVY_REACH: f32 = 2.0;
 
+/// Athletic events besides moves themselves, for learning by doing.
+pub const EVENTS: [&str; 4] = ["sprint_jump", "land_3m", "full_combo", "dodge_under_attack"];
+
 /// Every move and reaction, in `act` order (1-based on the wire).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum MoveId {

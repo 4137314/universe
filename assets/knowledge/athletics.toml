@@ -1,0 +1,88 @@
+# Knowledge: Moving well. Learned by doing; every summary must be true.
+
+[[node]]
+# source: Encyclopaedia Britannica, "centre of gravity"; "balance (physiology)"
+id = "body_control"
+domain = "athletics"
+title = "Body control"
+summary = "Balance means keeping your centre of mass over your base of support; bending the knees lowers it and widens the margin. Rolling, side-stepping and vaulting all start from that control."
+innate = true
+requires = []
+unlocks = { recipes = [] }
+
+[[node]]
+# source: Encyclopaedia Britannica, "impulse" (force times time equals change in momentum)
+id = "landing_roll"
+domain = "athletics"
+title = "Landing roll"
+summary = "Stopping a fall takes an impulse equal to your momentum. Rolling turns the drop into rotation and spreads the stop over a longer time, so the peak force on the legs falls."
+requires = ["body_control"]
+unlocks = { recipes = [] }
+learn_by = [{ action = "move", what = "land_3m", xp = 1 }]
+xp = 5
+
+[[node]]
+# source: C. Frohlich, "The physics of somersaulting and twisting", Scientific American 242 (March 1980)
+id = "flips"
+domain = "athletics"
+title = "Flips"
+summary = "A somersault's spin is set at take-off: angular momentum stays constant in the air. Tucking pulls mass toward the axis, lowering the moment of inertia, so the body turns faster."
+requires = ["body_control"]
+unlocks = { recipes = [] }
+learn_by = [{ action = "move", what = "sprint_jump", xp = 1 }]
+xp = 20
+
+[[node]]
+# source: C. Frohlich, "The physics of somersaulting and twisting", Scientific American 242 (March 1980)
+id = "backflip"
+domain = "athletics"
+title = "Backflip"
+summary = "A backflip throws the arms up and back while the legs drive, starting the rotation before the feet leave the ground. Without sight of the landing, it relies on timing learned from front flips."
+requires = ["flips"]
+unlocks = { recipes = [] }
+learn_by = [{ action = "move", what = "flip_front", xp = 1 }]
+xp = 10
+
+[[node]]
+# source: Encyclopaedia Britannica, "angular momentum"
+id = "aerial_dodge"
+domain = "athletics"
+title = "Aerial dodge"
+summary = "In the air you cannot push off anything, but swinging the arms one way turns the body the other, as angular momentum must stay the same. A side flip uses that to change heading mid-jump."
+requires = ["backflip"]
+unlocks = { recipes = [] }
+learn_by = [{ action = "move", what = "flip_back", xp = 1 }]
+xp = 10
+
+[[node]]
+# source: Encyclopaedia Britannica, "momentum"; "martial art"
+id = "combo"
+domain = "athletics"
+title = "Striking combinations"
+summary = "Each strike's recovery is the next one's wind-up: the hips and shoulders rotate back and forth so momentum is reused instead of stopped. Chained blows come faster than single ones."
+requires = ["body_control"]
+unlocks = { recipes = [] }
+learn_by = [{ action = "move", what = "melee_1", xp = 1 }]
+xp = 15
+
+[[node]]
+# source: Encyclopaedia Britannica, "kinetic energy"; "lever"
+id = "heavy_strike"
+domain = "athletics"
+title = "Heavy strike"
+summary = "A blow's energy grows with the square of its speed. Winding up lets legs, hips and shoulders add their speed in sequence, like a whip, at the cost of time and an open guard."
+requires = ["combo"]
+unlocks = { recipes = [] }
+learn_by = [{ action = "move", what = "full_combo", xp = 1 }]
+xp = 10
+
+[[node]]
+# source: Encyclopaedia Britannica, "reaction time" (about 0.2 s to a visual cue)
+id = "perfect_dodge"
+domain = "athletics"
+title = "Reading a blow"
+summary = "Reacting to what you see takes about a fifth of a second. Watching an attacker's wind-up instead of the blow itself buys that time, so the dodge starts as the strike begins."
+requires = ["body_control"]
+unlocks = { recipes = [] }
+learn_by = [{ action = "move", what = "dodge_under_attack", xp = 1 }]
+xp = 10

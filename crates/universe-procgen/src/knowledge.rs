@@ -17,6 +17,8 @@ pub enum ActionKind {
     Dig,
     /// Crafting an item (`Item::id`).
     Craft,
+    /// Doing a move (`MoveId::id`) or an athletic event (`land_3m`, ...).
+    Move,
 }
 
 /// One action that adds experience to a node.
@@ -68,6 +70,9 @@ pub struct Node {
     /// Memory fragment this node unlocks, if any.
     #[serde(default)]
     pub memory: String,
+    /// Known from the start by every survivor, old saves included.
+    #[serde(default)]
+    pub innate: bool,
 }
 
 #[derive(Deserialize)]
@@ -96,7 +101,7 @@ pub struct Graph {
     index: HashMap<String, usize>,
 }
 
-const FILES: [&str; 9] = [
+const FILES: [&str; 10] = [
     include_str!("../../../assets/knowledge/survival.toml"),
     include_str!("../../../assets/knowledge/materials.toml"),
     include_str!("../../../assets/knowledge/metallurgy.toml"),
@@ -106,6 +111,7 @@ const FILES: [&str; 9] = [
     include_str!("../../../assets/knowledge/energy.toml"),
     include_str!("../../../assets/knowledge/optics.toml"),
     include_str!("../../../assets/knowledge/computing.toml"),
+    include_str!("../../../assets/knowledge/athletics.toml"),
 ];
 
 impl Graph {
@@ -230,13 +236,16 @@ impl Mind {
         let mut known: BTreeSet<String> = graph
             .nodes()
             .iter()
-            .filter(|n| survival(&n.id))
+            .filter(|n| survival(&n.id) || n.innate)
             .map(|n| n.id.clone())
             .collect();
+        // Athletics are learned by doing, never remembered: seeds keep their memories.
         let mut pool: Vec<&str> = graph
             .nodes()
             .iter()
-            .filter(|n| !survival(&n.id) && prerequisites(n).all(survival))
+            .filter(|n| {
+                n.domain != "athletics" && !survival(&n.id) && prerequisites(n).all(survival)
+            })
             .map(|n| n.id.as_str())
             .collect();
         let mut rng = seed.derive("memories").rng();
@@ -249,6 +258,16 @@ impl Mind {
             legacy: false,
             known,
             notes: BTreeMap::new(),
+        }
+    }
+
+    /// Adds the innate nodes a mind saved before they existed lacks.
+    pub fn grant_innate(&mut self, graph: &Graph) {
+        if self.legacy {
+            return;
+        }
+        for n in graph.nodes().iter().filter(|n| n.innate) {
+            self.known.insert(n.id.clone());
         }
     }
 
@@ -363,7 +382,7 @@ pub struct Row {
 }
 
 /// Domains in screen order.
-pub const DOMAINS: [&str; 9] = [
+pub const DOMAINS: [&str; 10] = [
     "survival",
     "materials",
     "metallurgy",
@@ -373,6 +392,7 @@ pub const DOMAINS: [&str; 9] = [
     "energy",
     "optics",
     "computing",
+    "athletics",
 ];
 
 /// The knowledge screen: known, noted and frontier nodes, by domain then tier.
@@ -465,7 +485,7 @@ mod tests {
 
     #[test]
     fn embedded_graph_is_valid() {
-        assert_eq!(Graph::embedded().nodes().len(), 24);
+        assert_eq!(Graph::embedded().nodes().len(), 32);
     }
 
     fn recipe_ids() -> Vec<String> {
@@ -511,6 +531,11 @@ mod tests {
                     ActionKind::Craft => {
                         assert!(ids.contains(&l.what), "{}: no recipe {}", n.id, l.what);
                     }
+                    ActionKind::Move => {
+                        let known = crate::moves::MoveId::ALL.iter().any(|m| m.id() == l.what)
+                            || crate::moves::EVENTS.contains(&l.what.as_str());
+                        assert!(known, "{}: no move or event {}", n.id, l.what);
+                    }
                 }
             }
         }
@@ -518,8 +543,10 @@ mod tests {
 
     #[test]
     fn every_node_is_learnable_by_doing() {
-        for n in Graph::embedded().nodes() {
-            assert!((3..=10).contains(&n.xp), "{} xp {}", n.id, n.xp);
+        for n in Graph::embedded().nodes().iter().filter(|n| !n.innate) {
+            // Moves repeat in seconds, so athletics may ask for more practice.
+            let most = if n.domain == "athletics" { 20 } else { 10 };
+            assert!((3..=most).contains(&n.xp), "{} xp {}", n.id, n.xp);
             assert!(!n.learn_by.is_empty(), "{} has no learn_by", n.id);
         }
     }
@@ -529,6 +556,73 @@ mod tests {
         for n in Graph::embedded().nodes() {
             assert!(!n.summary.is_empty(), "{}", n.id);
             assert!(n.summary.chars().count() <= 280, "{} is too long", n.id);
+        }
+    }
+
+    #[test]
+    fn athletics_basics_are_innate() {
+        let m = Mind::starting(g(), Seed(3));
+        assert!(m.knows("body_control"));
+        assert!(!m.knows("flips"));
+    }
+
+    #[test]
+    fn memories_ignore_athletics() {
+        // The pool as it was before athletics existed: memories per seed stay put.
+        for s in 0..64 {
+            let survival = |id: &str| g().get(id).is_some_and(|n| n.domain == "survival");
+            let mut pool: Vec<&str> = g()
+                .nodes()
+                .iter()
+                .filter(|n| {
+                    n.domain != "athletics" && !survival(&n.id) && prerequisites(n).all(survival)
+                })
+                .map(|n| n.id.as_str())
+                .collect();
+            let mut rng = Seed(s).derive("memories").rng();
+            let draws = 2 + (rng.next_u64() % 2) as usize;
+            let mut want = BTreeSet::new();
+            for _ in 0..draws.min(pool.len()) {
+                let i = (rng.next_u64() % pool.len() as u64) as usize;
+                want.insert(pool.remove(i).to_owned());
+            }
+            let got: BTreeSet<String> = Mind::starting(g(), Seed(s))
+                .known
+                .into_iter()
+                .filter(|id| {
+                    g().get(id)
+                        .is_some_and(|n| n.domain != "survival" && n.domain != "athletics")
+                })
+                .collect();
+            assert_eq!(got, want, "seed {s}");
+        }
+    }
+
+    #[test]
+    fn grant_innate_migrates_old_minds() {
+        let mut m = Mind::starting(g(), Seed(1));
+        m.known.remove("body_control");
+        m.grant_innate(g());
+        assert!(m.knows("body_control"));
+    }
+
+    #[test]
+    fn doing_learns_moves() {
+        let mut m = Mind::starting(g(), Seed(5));
+        let mut learnt = Vec::new();
+        for _ in 0..20 {
+            learnt.extend(m.act(g(), ActionKind::Move, "sprint_jump"));
+        }
+        assert!(m.knows("flips"), "{learnt:?}");
+        assert!(DOMAINS.contains(&"athletics"));
+    }
+
+    #[test]
+    fn every_move_node_exists() {
+        for spec in crate::moves::MoveTable::embedded().iter() {
+            if let Some(n) = &spec.node {
+                assert!(g().get(n).is_some_and(|n| n.domain == "athletics"), "{n}");
+            }
         }
     }
 
@@ -546,7 +640,7 @@ mod tests {
             for basic in ["fire", "shelter", "water_filtering"] {
                 assert!(m.knows(basic), "seed {s} forgot {basic}");
             }
-            assert!((5..=6).contains(&m.known.len()), "seed {s}: {:?}", m.known);
+            assert!((6..=7).contains(&m.known.len()), "seed {s}: {:?}", m.known);
             sets.insert(m.known.clone());
         }
         assert!(sets.len() >= 2);
@@ -645,6 +739,8 @@ mod tests {
                         let possible = match l.action {
                             ActionKind::Dig => diggable(&m, &l.what),
                             ActionKind::Craft => m.can_craft(g(), &l.what),
+                            // Moves and athletic events can always be done.
+                            ActionKind::Move => true,
                         };
                         if possible {
                             m.act(g(), l.action, &l.what);
