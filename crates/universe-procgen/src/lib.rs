@@ -10,6 +10,7 @@ pub mod ballistics;
 pub mod biome;
 pub mod city;
 pub mod craft;
+pub mod crash;
 pub mod creature;
 pub mod edits;
 pub mod gltf;

@@ -68,9 +68,34 @@ pub fn refuel(ship: &mut OwnedShip, dt: f64) {
     ship.hydrogen = (ship.hydrogen + SHUTTLE.electrolyse(dt)).min(SHUTTLE.tank);
 }
 
+/// What a survivor brings to another world: body, kit, belongings and mind.
+pub(crate) fn carry_over(state: &mut crate::save::WorldState, from: &crate::save::WorldState) {
+    state.player.clone_from(&from.player);
+    state.inventory.clone_from(&from.inventory);
+    state.possessions.clone_from(&from.possessions);
+    state.lexicon.clone_from(&from.lexicon);
+    state.knowledge.clone_from(&from.knowledge);
+    state.helmet = from.helmet;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn arrivals_keep_their_mind() {
+        use crate::knowledge::Helmet;
+        use universe_procgen::knowledge::{Graph, Mind};
+        let mind = Mind::starting(Graph::embedded(), universe_core::Seed(4));
+        let mut from = crate::save::tests::state("here", 1);
+        from.knowledge = Some(mind.clone());
+        from.helmet = Helmet::Cracked;
+        let mut there = crate::save::tests::state("there", 2);
+        there.knowledge = None;
+        carry_over(&mut there, &from);
+        assert_eq!(there.knowledge, Some(mind));
+        assert_eq!(there.helmet, Helmet::Cracked);
+    }
 
     fn ship(hydrogen: f64) -> OwnedShip {
         OwnedShip {
@@ -445,10 +470,7 @@ mod screen {
         dest.clone_into(&mut state.name);
         state.seed = body.seed.0;
         state.system = from.system;
-        state.player.clone_from(&from.player);
-        state.inventory.clone_from(&from.inventory);
-        state.possessions.clone_from(&from.possessions);
-        state.lexicon.clone_from(&from.lexicon);
+        super::carry_over(&mut state, from);
         state.arrival = true;
         state.credits_in = from.society.as_ref().map(|s| s.credits);
         save::save(root, &state, &edits).map(|_| ())

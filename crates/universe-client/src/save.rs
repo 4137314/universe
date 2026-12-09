@@ -41,6 +41,11 @@ pub struct WorldState {
     /// Credits brought from another world, applied on arrival.
     #[serde(default)]
     pub credits_in: Option<f32>,
+    /// What the survivor has recovered; `None` is a world from before amnesia.
+    #[serde(default)]
+    pub knowledge: Option<universe_procgen::knowledge::Mind>,
+    #[serde(default)]
+    pub helmet: crate::knowledge::Helmet,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -153,7 +158,7 @@ pub fn list(dir: &Path) -> Vec<(PathBuf, WorldState)> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use universe_procgen::voxel::Voxel;
 
@@ -163,7 +168,7 @@ mod tests {
         dir
     }
 
-    fn state(name: &str, saved_at: u64) -> WorldState {
+    pub(crate) fn state(name: &str, saved_at: u64) -> WorldState {
         WorldState {
             name: name.into(),
             seed: 42,
@@ -187,11 +192,45 @@ mod tests {
             system: None,
             arrival: false,
             credits_in: None,
+            knowledge: None,
+            helmet: crate::knowledge::Helmet::Intact,
             society: Some(universe_procgen::society::Society::generate(
                 universe_core::Seed(1),
                 &["Ix".into(), "Vash".into()],
             )),
         }
+    }
+
+    #[test]
+    fn old_saves_are_legacy() {
+        let mut table: toml::Table =
+            toml::from_str(&toml::to_string(&state("old", 1)).unwrap()).unwrap();
+        table.remove("knowledge");
+        table.remove("helmet");
+        let old: WorldState = toml::from_str(&toml::to_string(&table).unwrap()).unwrap();
+        assert_eq!(old.knowledge, None);
+        assert_eq!(old.helmet, crate::knowledge::Helmet::Intact);
+    }
+
+    #[test]
+    fn minds_round_trip() {
+        let dir = scratch("minds");
+        let mut s = state("amnesiac", 1);
+        s.knowledge = Some(universe_procgen::knowledge::Mind::starting(
+            universe_procgen::knowledge::Graph::embedded(),
+            universe_core::Seed(9),
+        ));
+        s.knowledge
+            .as_mut()
+            .unwrap()
+            .notes
+            .insert("ceramics".into(), 4);
+        s.helmet = crate::knowledge::Helmet::Cracked;
+        let path = save(&dir, &s, &Edits::default()).unwrap();
+        let (back, _) = load(&path).unwrap();
+        assert_eq!(back.knowledge, s.knowledge);
+        assert_eq!(back.helmet, crate::knowledge::Helmet::Cracked);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

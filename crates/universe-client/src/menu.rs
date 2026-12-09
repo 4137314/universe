@@ -159,6 +159,8 @@ mod tests {
             system: None,
             arrival: false,
             credits_in: None,
+            knowledge: None,
+            helmet: crate::knowledge::Helmet::Intact,
         }
     }
 

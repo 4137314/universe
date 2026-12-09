@@ -14,6 +14,7 @@ mod hud;
 mod interact;
 mod inventory;
 mod keymap;
+mod knowledge;
 mod menu;
 mod models;
 mod movement;
@@ -89,6 +90,7 @@ fn main() -> AppExit {
         controls::ControlsPlugin,
         player::PlayerPlugin,
         character::SurvivorPlugin,
+        knowledge::KnowledgePlugin,
     ))
     .add_plugins((
         interact::InteractPlugin,
