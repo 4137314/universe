@@ -15,6 +15,9 @@ technology.
   that is upscaled at an integer factor with nearest-neighbour filtering. GPU
   cost follows the canvas, not the window, so the same build runs on an Intel
   UHD 620 laptop (`--quality low`) and on a modern gaming GPU (`--quality ultra`).
+  From `high` up, natural ground is drawn as smooth surface-nets terrain at
+  native resolution instead of voxel cubes. Every feature is the same on every
+  preset.
 - **Parametric everything.** Every asset derives deterministically from a seed
   and parameters (`universe-procgen`), so peers regenerate the world locally
   and only exchange seeds and edits.
@@ -22,15 +25,28 @@ technology.
   volcanic, jungle, crystalline) with its own gravity, haze and biomes: sand,
   snow and ice lakes, basalt with lava, bioluminescent jungles with trees,
   crystal fields, and neon cyberpunk cities.
-- **Survive and build.** Mine and place voxels, manage health and suit energy,
-  avoid lava and long falls.
+- **Survive and build.** Mine with real tools (no one-hit breaking), smelt
+  and fabricate at workbenches, furnaces and CNC fabricators; eat and drink
+  (2500 kcal and 2.5 L a day, more in deserts); avoid lava and long falls.
+- **Physical combat and movement.** Slugs fly with quadratic drag in each
+  planet's air and gravity; lasers and coilguns spend suit energy; recoil
+  follows momentum. Sprint, slide, climb walls and pull up onto ledges.
+- **Society and careers.** Factions remember what you do: trade, take jobs,
+  hunt bounties or become one. Standing, titles and a running chronicle.
+- **Ships and other planets.** Buy a nuclear thermal shuttle from friendly
+  factions, refuel it by electrolysing ice, and fly to the other planets of
+  the system (real Hohmann delta-v and Tsiolkovsky propellant).
+- **Blender bridge.** `universe-export` writes creatures, animations and
+  terrain as deterministic glTF; `tools/blender` imports them by seed. See
+  [docs/blender.md](docs/blender.md).
 - **Aliens with real languages.** Each species has a body plan and a generated
   language; words become readable as you hear them, so you decipher them by
   listening.
 - **Power-user UI.** A vim-style settings console (`:` or `F10`), a frame-time
   overlay and benchmark mode (`--exit-after` prints avg FPS and p99).
 - **Offline or online.** Single-player needs no network. `--online` joins the
-  libp2p network (QUIC/TCP, gossipsub, mDNS on the LAN, explicit `--peer`s).
+  libp2p network (QUIC/TCP, gossipsub, mDNS on the LAN, explicit `--peer`s):
+  peers see each other's avatars and share edits and chat.
 - **Player-made economy.** Crafted artifacts, blueprints and discovered
   knowledge can be traded for crypto; a symbolic, capped developer fee funds the
   project. Nothing for sale is unobtainable by playing. See
@@ -69,9 +85,12 @@ In game:
 |------|--------|
 | click / `Esc` | capture / release the mouse |
 | `WASD`, `Space`, `Shift` | walk, jump, sprint (uses suit energy) |
-| `LMB` / `RMB` | mine / place the selected block |
+| `Ctrl` while sprinting, hold `Space` at a wall | slide; climb, or pull up onto a ledge |
+| `LMB` / `RMB` | mine, or fire the selected weapon / place a block, eat, drink |
+| `Tab` | cargo, crafting, standing and possessions (`j`/`k`, `Enter`) |
+| `B` | board a parked ship (`j`/`k` destination, `Enter` launch) |
 | `1`-`9`, mouse wheel | select a hotbar slot |
-| `E` | talk to the alien under the crosshair |
+| `E` | talk to the alien under the crosshair (`1`-`5`: listen, sell, work, leave, buy a ship) |
 | `F5` | first / third person |
 | `:` or `F10` | settings console |
 | `F1` `F2` `F3` `F4` | help, noclip, frame-time overlay, cycle quality |
@@ -88,10 +107,11 @@ restore the values from when it opened.
 | Crate | Role |
 |-------|------|
 | `universe-core` | seeds and a portable deterministic RNG |
-| `universe-procgen` | noise, hue-shifted palettes, voxel terrain, meshing (no engine dependency) |
+| `universe-procgen` | terrain, meshing, animation, ballistics, astrodynamics, society, glTF (no engine dependency) |
 | `universe-render` | Bevy plugins: pixel canvas, quality presets, chunk streaming |
 | `universe-net` | libp2p node on its own thread, polled by the game loop |
 | `universe-economy` | tradeable asset kinds and the developer-fee split |
+| `universe-export` | glTF export of creatures, clips and terrain for Blender |
 | `universe-client` | the `universe` binary |
 
 See [docs/architecture.md](docs/architecture.md).
