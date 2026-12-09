@@ -43,12 +43,18 @@ _LEG_DIRS = {
 }
 
 
+# Flesh under the toe and foot bones, metres.
+SOLE = 0.02
+
+
 def layout(spec) -> dict:
     """Bone name -> (head, tail) in metres, Z-up, facing +Y."""
     p = spec.proportions
     leg = ("thigh", "shin", "ankle", "foot", "toe")
     drop = sum(-(_LEG_DIRS[b].normalized() * p[b]).z for b in leg)
-    hip_z = drop
+    # Bones run through the middle of the flesh: lift them by the sole's
+    # thickness so the skin, not the bone, touches the ground.
+    hip_z = drop + SOLE
     out = {"root": (Vector((0, 0, 0)), Vector((0, 0.25, 0)))}
     pelvis = Vector((0, 0, hip_z))
     # Torso shares what is left of the height in fixed fractions.

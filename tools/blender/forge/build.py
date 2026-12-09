@@ -12,7 +12,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 
 import bpy  # noqa: E402
 
-from forge import checks, skeleton, spec as specs  # noqa: E402
+from forge import body, checks, lod, materials, skeleton, spec as specs  # noqa: E402
 
 
 def clear():
@@ -25,9 +25,13 @@ def run(spec_path: str) -> dict:
     s = specs.load(spec_path)
     rig = skeleton.build(s)
     problems = checks.bones(rig)
+    mesh = body.build(s, rig)
+    materials.apply(s, mesh)
+    lods = lod.build(mesh, s.lods)
+    problems += checks.mesh(lods, s)
     if problems:
         raise SystemExit("\n".join(problems))
-    return {"spec": s, "rig": rig}
+    return {"spec": s, "rig": rig, "lods": lods}
 
 
 def main(argv):

@@ -19,3 +19,22 @@ def bones(armature) -> list:
     if len(have) > MAX_BONES:
         errors.append(f"{len(have)} bones, budget {MAX_BONES}")
     return errors
+
+
+def mesh(lods, spec) -> list:
+    """Triangle budgets, influences and bone-only vertex groups."""
+    errors = []
+    names = set(dict(skeleton.BONES))
+    for obj, budget in zip(lods, spec.lods):
+        n = sum(len(p.vertices) - 2 for p in obj.data.polygons)
+        if n > budget:
+            errors.append(f"{obj.name}: {n} triangles, budget {budget}")
+        stray = {g.name for g in obj.vertex_groups} - names
+        if stray:
+            errors.append(f"{obj.name}: groups {sorted(stray)} are not bones")
+        for v in obj.data.vertices:
+            w = [g.weight for g in v.groups if g.weight > 0]
+            if not 1 <= len(w) <= 4 or abs(sum(w) - 1) > 1e-3:
+                errors.append(f"{obj.name}: vertex {v.index} has weights {w}")
+                break
+    return errors

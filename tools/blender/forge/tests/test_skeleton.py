@@ -22,5 +22,5 @@ top = (arm.matrix_world @ arm.data.bones["head"].tail_local).z
 assert abs(top - s.height_m) <= 0.03 * s.height_m, f"head top {top:.3f} vs {s.height_m}"
 for side in "lr":
     z = (arm.matrix_world @ arm.data.bones[f"toe_{side}"].tail_local).z
-    assert abs(z) <= 0.01, f"toe_{side} at {z:.3f}"
+    assert abs(z - skeleton.SOLE) <= 0.01, f"toe_{side} at {z:.3f}"
 print("PASS test_skeleton")
