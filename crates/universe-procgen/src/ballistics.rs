@@ -34,6 +34,8 @@ pub struct Weapon {
     pub energy_cost: f32,
     /// Uses cartridges from the cargo.
     pub needs_ammo: bool,
+    /// Rounds a magazine holds; 0 for weapons fed by the suit.
+    pub magazine: u16,
 }
 
 /// The weapons in the game, from real designs.
@@ -48,6 +50,7 @@ pub const PISTOL: Weapon = Weapon {
     cycle: 0.25,
     energy_cost: 0.0,
     needs_ammo: true,
+    magazine: 15,
 };
 pub const RIFLE: Weapon = Weapon {
     name: "5.56 mm rifle",
@@ -60,6 +63,7 @@ pub const RIFLE: Weapon = Weapon {
     cycle: 0.1,
     energy_cost: 0.0,
     needs_ammo: true,
+    magazine: 30,
 };
 pub const COILGUN: Weapon = Weapon {
     name: "coilgun",
@@ -72,6 +76,7 @@ pub const COILGUN: Weapon = Weapon {
     cycle: 1.2,
     energy_cost: 12.0,
     needs_ammo: false,
+    magazine: 0,
 };
 pub const LASER: Weapon = Weapon {
     name: "pulse laser",
@@ -79,6 +84,7 @@ pub const LASER: Weapon = Weapon {
     cycle: 0.5,
     energy_cost: 6.0,
     needs_ammo: false,
+    magazine: 0,
 };
 
 pub const WEAPONS: [Weapon; 4] = [PISTOL, RIFLE, COILGUN, LASER];
@@ -313,6 +319,16 @@ pub fn damage(energy: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn magazines_follow_real_capacities() {
+        // Beretta 92FS-style double-stack 9 mm: 15; STANAG 5.56 mm box: 30.
+        assert_eq!(PISTOL.magazine, 15);
+        assert_eq!(RIFLE.magazine, 30);
+        // Electric weapons draw on the suit: nothing to reload.
+        assert_eq!(COILGUN.magazine, 0);
+        assert_eq!(LASER.magazine, 0);
+    }
 
     const AIR: f32 = 1.225;
     const G: f32 = 9.81;

@@ -28,6 +28,49 @@ pub const MELEE_REACH: f32 = 1.8;
 /// Reach of a heavy strike, metres.
 pub const HEAVY_REACH: f32 = 2.0;
 
+/// A hostile alien's telegraphed blow.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AlienBlow {
+    /// Seconds of visible wind-up before it lands.
+    pub windup: f32,
+    pub damage: f32,
+}
+
+/// The next blow of an alien with random state `rng` and body `size`
+/// (1 = human-sized): 0.5 ± 0.15 s of wind-up, 10 damage per size.
+#[must_use]
+pub fn blow(rng: u64, size: f32) -> AlienBlow {
+    let r = universe_core::splitmix64(rng);
+    let k = (r >> 40) as f32 / (1u64 << 24) as f32;
+    AlienBlow {
+        windup: 0.35 + 0.3 * k,
+        damage: 10.0 * size,
+    }
+}
+
+/// A dodge that began at most this long before the blow landed reads it.
+pub const PERFECT: f32 = 0.2;
+
+/// Whether a dodge started `before` seconds ahead of a blow was perfect.
+#[must_use]
+pub fn perfect(before: f32) -> bool {
+    (0.0..=PERFECT).contains(&before)
+}
+
+/// How long a blow of `damage` freezes the bodies: 40 ms plus 1 ms per
+/// point, at most 90 ms.
+#[must_use]
+pub fn hitstop_for(damage: f32) -> f32 {
+    ((40.0 + damage.max(0.0)) / 1000.0).min(0.09)
+}
+
+/// Whether a weapon can fire: rounds loaded (unless it has no magazine), its
+/// cycle done, and the hands free (not reloading or swapping).
+#[must_use]
+pub fn can_fire(rounds: u16, magazine: u16, cycle_left: f32, busy: bool) -> bool {
+    (magazine == 0 || rounds > 0) && cycle_left <= 0.0 && !busy
+}
+
 /// Athletic events besides moves themselves, for learning by doing.
 pub const EVENTS: [&str; 4] = ["sprint_jump", "land_3m", "full_combo", "dodge_under_attack"];
 
@@ -658,6 +701,42 @@ mod tests {
             out.push(s.step(t, &Input::default(), ctx, 0.01));
         }
         out
+    }
+
+    #[test]
+    fn blows_are_seeded_and_bounded() {
+        for r in 0..500u64 {
+            let b = blow(r, 1.2);
+            assert_eq!(b, blow(r, 1.2));
+            assert!((0.35..=0.65).contains(&b.windup), "{b:?}");
+            assert!((b.damage - 12.0).abs() < 1e-5);
+        }
+        let windups: std::collections::BTreeSet<u32> = (0..50)
+            .map(|r| (blow(r, 1.0).windup * 100.0) as u32)
+            .collect();
+        assert!(windups.len() > 10, "jittered");
+    }
+
+    #[test]
+    fn perfect_window() {
+        assert!(perfect(0.0) && perfect(0.15) && perfect(0.2));
+        assert!(!perfect(0.25));
+    }
+
+    #[test]
+    fn hitstop_scales_and_caps() {
+        assert!((hitstop_for(10.0) - 0.05).abs() < 1e-6);
+        assert!((hitstop_for(45.0) - 0.085).abs() < 1e-6);
+        assert!((hitstop_for(200.0) - 0.09).abs() < 1e-6);
+    }
+
+    #[test]
+    fn empty_magazine_blocks_fire() {
+        assert!(can_fire(5, 15, 0.0, false));
+        assert!(!can_fire(0, 15, 0.0, false), "empty");
+        assert!(!can_fire(5, 15, 0.1, false), "cycling");
+        assert!(!can_fire(5, 15, 0.0, true), "busy reloading or swapping");
+        assert!(can_fire(0, 0, 0.0, false), "no magazine: energy weapons");
     }
 
     #[test]

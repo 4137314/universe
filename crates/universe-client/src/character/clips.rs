@@ -339,8 +339,6 @@ pub fn select(state: &BodyState) -> Clip {
 pub enum OneShot {
     Fire,
     Dig,
-    HitFront,
-    HitBack,
     LandSoft,
     LandHard,
     Interact,
@@ -352,8 +350,6 @@ impl OneShot {
         match self {
             OneShot::Fire => Clip::Fire,
             OneShot::Dig => Clip::Dig,
-            OneShot::HitFront => Clip::HitFront,
-            OneShot::HitBack => Clip::HitBack,
             OneShot::LandSoft => Clip::LandSoft,
             OneShot::LandHard => Clip::LandHard,
             OneShot::Interact => Clip::Interact,

@@ -36,6 +36,8 @@ pub struct Moves {
     pub landed: Option<f32>,
     /// A melee blow landing this frame, for combat.
     pub hit: Option<Hit>,
+    /// The move that began this frame, if any.
+    pub started: Option<MoveId>,
 }
 
 impl Moves {
@@ -140,6 +142,7 @@ pub fn perform(
     apply(&mut player, &fx);
     moves.invulnerable = fx.invulnerable;
     moves.hit = fx.hit;
+    moves.started = fx.started;
     moves.took_jump = fx.started.is_some() && input.jump;
     moves.driving = moves.current().is_some_and(drives);
     // Learning by doing, and fall damage from last frame's landing.
