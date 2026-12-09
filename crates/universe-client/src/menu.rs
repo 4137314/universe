@@ -161,6 +161,7 @@ mod tests {
             credits_in: None,
             knowledge: None,
             helmet: crate::knowledge::Helmet::Intact,
+            generation: 1,
         }
     }
 

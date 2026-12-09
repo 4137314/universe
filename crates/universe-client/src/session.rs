@@ -36,6 +36,8 @@ pub struct Session {
     pub online: bool,
     /// Seed of the system's home world (see `universe_procgen::astro`).
     pub home: u64,
+    /// World generation (1 intact cities, 2 ruins); peers must agree on it.
+    pub generation: u8,
 }
 
 /// Saved player state waiting for the player entity to exist.
@@ -68,12 +70,14 @@ impl Plugin for SessionPlugin {
 pub fn begin(commands: &mut Commands, name: &str, seed: u64, dir: Option<PathBuf>, online: bool) {
     let loaded = dir.as_deref().filter(|d| d.exists()).map(save::load);
     let mut home = None;
+    let mut generation = 1;
     let seed = match loaded {
         Some(Ok((state, edits))) => {
             info!("loaded world \"{}\" ({} edits)", state.name, edits.len());
             let seed = state.seed;
             home = state.system;
-            commands.insert_resource(WorldGen::with_edits(Seed(seed), edits));
+            generation = state.generation;
+            commands.insert_resource(WorldGen::generated(Seed(seed), generation, edits));
             commands.insert_resource(Pending(state));
             seed
         }
@@ -89,11 +93,18 @@ pub fn begin(commands: &mut Commands, name: &str, seed: u64, dir: Option<PathBuf
                 dir: None,
                 online,
                 home: seed,
+                generation,
             });
             return;
         }
         None => {
-            commands.insert_resource(WorldGen::new(Seed(seed)));
+            // A fresh world is a ruin of the second generation.
+            generation = 2;
+            commands.insert_resource(WorldGen::generated(
+                Seed(seed),
+                generation,
+                universe_procgen::edits::Edits::default(),
+            ));
             // A fresh world: the survivor wakes from the crash remembering little.
             commands.insert_resource(Memory(Mind::starting(Graph::embedded(), Seed(seed))));
             commands.insert_resource(Helmet::Cracked);
@@ -107,6 +118,7 @@ pub fn begin(commands: &mut Commands, name: &str, seed: u64, dir: Option<PathBuf
         dir,
         online,
         home: home.unwrap_or(seed),
+        generation,
     });
 }
 
@@ -205,6 +217,7 @@ impl Saver<'_, '_> {
             credits_in: None,
             knowledge: (!self.memory.0.legacy).then(|| self.memory.0.clone()),
             helmet: *self.helmet,
+            generation: session.generation,
         })
     }
 

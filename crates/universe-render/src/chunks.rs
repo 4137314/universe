@@ -45,6 +45,16 @@ impl WorldGen {
         }
     }
 
+    /// A world of a given generation (1 intact, 2 ruins) with saved edits.
+    #[must_use]
+    pub fn generated(seed: Seed, generation: u8, edits: universe_procgen::edits::Edits) -> Self {
+        Self {
+            world: WorldParams::with_generation(seed, generation),
+            edits: Arc::new(edits),
+            ..Self::new(seed)
+        }
+    }
+
     /// A world with the player's saved edits applied.
     #[must_use]
     pub fn with_edits(seed: Seed, edits: universe_procgen::edits::Edits) -> Self {

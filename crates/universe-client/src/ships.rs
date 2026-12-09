@@ -76,6 +76,7 @@ pub(crate) fn carry_over(state: &mut crate::save::WorldState, from: &crate::save
     state.lexicon.clone_from(&from.lexicon);
     state.knowledge.clone_from(&from.knowledge);
     state.helmet = from.helmet;
+    state.generation = from.generation;
 }
 
 #[cfg(test)]
@@ -90,11 +91,13 @@ mod tests {
         let mut from = crate::save::tests::state("here", 1);
         from.knowledge = Some(mind.clone());
         from.helmet = Helmet::Cracked;
+        from.generation = 2;
         let mut there = crate::save::tests::state("there", 2);
         there.knowledge = None;
         carry_over(&mut there, &from);
         assert_eq!(there.knowledge, Some(mind));
         assert_eq!(there.helmet, Helmet::Cracked);
+        assert_eq!(there.generation, 2);
     }
 
     fn ship(hydrogen: f64) -> OwnedShip {

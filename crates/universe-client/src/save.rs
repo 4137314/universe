@@ -46,6 +46,13 @@ pub struct WorldState {
     pub knowledge: Option<universe_procgen::knowledge::Mind>,
     #[serde(default)]
     pub helmet: crate::knowledge::Helmet,
+    /// World generation: 1 intact cities (older saves), 2 ruins.
+    #[serde(default = "first_generation")]
+    pub generation: u8,
+}
+
+fn first_generation() -> u8 {
+    1
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -194,6 +201,7 @@ pub(crate) mod tests {
             credits_in: None,
             knowledge: None,
             helmet: crate::knowledge::Helmet::Intact,
+            generation: 1,
             society: Some(universe_procgen::society::Society::generate(
                 universe_core::Seed(1),
                 &["Ix".into(), "Vash".into()],
@@ -210,6 +218,7 @@ pub(crate) mod tests {
         let old: WorldState = toml::from_str(&toml::to_string(&table).unwrap()).unwrap();
         assert_eq!(old.knowledge, None);
         assert_eq!(old.helmet, crate::knowledge::Helmet::Intact);
+        assert_eq!(old.generation, 1, "old worlds keep intact cities");
     }
 
     #[test]

@@ -11,6 +11,7 @@ use bevy::input::mouse::AccumulatedMouseScroll;
 use bevy::prelude::*;
 use bevy::window::{CursorGrabMode, CursorOptions};
 use universe_net::protocol::GameMessage;
+use universe_procgen::artefact;
 use universe_procgen::matter::{Tool, dig_time, material};
 use universe_procgen::physics::{Hit, overlaps, raycast};
 use universe_procgen::sound::Effect;
@@ -45,7 +46,7 @@ pub struct Digging {
 }
 
 impl Digging {
-    fn say(&mut self, text: String) {
+    pub(crate) fn say(&mut self, text: String) {
         self.status = text;
         self.status_left = 2.5;
     }
@@ -70,7 +71,7 @@ impl Plugin for InteractPlugin {
                 Update,
                 (
                     aim,
-                    (mine_and_place, select_slot)
+                    (mine_and_place, select_slot, crate::knowledge::study)
                         .run_if(not(resource_exists::<ConsoleOpen>))
                         .run_if(not(resource_exists::<CraftingOpen>))
                         .run_if(not(resource_exists::<Dialogue>)),
@@ -101,6 +102,36 @@ fn aim(
             Color::srgb(0.3, 1.0, 1.0),
         );
     }
+}
+
+/// What digging (or dismantling) a voxel teaches.
+fn learn_from_dig(
+    memory: &mut crate::knowledge::Memory,
+    news: &mut crate::dialogue::News,
+    seed: universe_core::Seed,
+    voxel: Voxel,
+    cell: [i32; 3],
+) {
+    if let Some(m) = material(voxel) {
+        crate::knowledge::learn(
+            memory,
+            news,
+            seed,
+            universe_procgen::knowledge::ActionKind::Dig,
+            m.name,
+        );
+    }
+    if artefact::kind(voxel) == Some(artefact::Kind::Device) {
+        let id = artefact::teaches(universe_procgen::knowledge::Graph::embedded(), seed, cell);
+        crate::knowledge::studied(memory, news, seed, id);
+    }
+}
+
+/// Whether a workbench stands within reach, so a device can be dismantled.
+fn bench_near(player: &Player, world: &WorldGen) -> bool {
+    let p = player.body.pos.map(|c| c.floor() as i32);
+    let here = crate::crafting::stations_near(p, |x, y, z| world.voxel(x, y, z));
+    crate::knowledge::may_dismantle(&here)
 }
 
 #[allow(clippy::too_many_arguments, reason = "Bevy system parameters")]
@@ -143,6 +174,13 @@ fn mine_and_place(
     );
     if mouse.pressed(MouseButton::Left) && !armed_weapon {
         let voxel = world.voxel(x, y, z);
+        let device = artefact::kind(voxel) == Some(artefact::Kind::Device);
+        if device && !bench_near(&player, &world) {
+            if mouse.just_pressed(MouseButton::Left) {
+                digging.say("a device: put a workbench beside it to take it apart".into());
+            }
+            return;
+        }
         let tool = inventory.cargo.best_tool();
         let Some(seconds) = dig_time(tool, voxel) else {
             if mouse.just_pressed(MouseButton::Left) {
@@ -179,14 +217,7 @@ fn mine_and_place(
                 }
             };
             digging.say(line);
-            if let Some(m) = material(voxel) {
-                crate::knowledge::learn(
-                    &mut memory,
-                    &mut news,
-                    universe_procgen::knowledge::ActionKind::Dig,
-                    m.name,
-                );
-            }
+            learn_from_dig(&mut memory, &mut news, world.world.seed, voxel, hit.cell);
             world.set(hit.cell, Voxel::AIR, &mut dirty);
             outbox.0.push(GameMessage::Edit {
                 cell: hit.cell,

@@ -104,6 +104,7 @@ mod screen {
         #[default]
         Crafting,
         Knowledge,
+        Memories,
     }
 
     /// The resources carried, in display order.
@@ -201,11 +202,11 @@ mod screen {
             let shown = visible(&all, &memory.0);
             let nodes = rows(graph, &memory.0);
             let len = match open.pane {
-                Pane::Crafting => shown.len(),
+                Pane::Crafting | Pane::Memories => shown.len(),
                 Pane::Knowledge => nodes.len(),
             };
             let row = match open.pane {
-                Pane::Crafting => &mut open.cursor,
+                Pane::Crafting | Pane::Memories => &mut open.cursor,
                 Pane::Knowledge => &mut open.node,
             };
             match &ev.logical_key {
@@ -216,7 +217,8 @@ mod screen {
                 Key::Character(c) if c.as_str() == "n" => {
                     open.pane = match open.pane {
                         Pane::Crafting => Pane::Knowledge,
-                        Pane::Knowledge => Pane::Crafting,
+                        Pane::Knowledge => Pane::Memories,
+                        Pane::Memories => Pane::Crafting,
                     };
                 }
                 Key::Character(c) if c.as_str() == "l" => open.dump += 1,
@@ -240,6 +242,7 @@ mod screen {
                         open.message = format!("{}: {}", n.title, n.summary);
                     }
                 }
+                Key::Enter if open.pane == Pane::Memories => {}
                 Key::Enter => {
                     let Some(&i) = shown.get(clamp(open.cursor, len)) else {
                         continue;
@@ -252,6 +255,7 @@ mod screen {
                             learn(
                                 &mut memory,
                                 &mut news,
+                                world.world.seed,
                                 ActionKind::Craft,
                                 &recipe.output.id(),
                             );
@@ -362,11 +366,17 @@ mod screen {
                 );
             }
         }
+        if open.pane == Pane::Memories {
+            memories(&mut out, &memory, world.world.seed);
+            let _ = write!(out, "\n{}\nn crafting   tab close", open.message);
+            text.0 = out;
+            return;
+        }
         if open.pane == Pane::Knowledge {
             knowledge(&mut out, &memory, open.node);
             let _ = write!(
                 out,
-                "\n{}\nj/k move   enter read   n recipes   tab close",
+                "\n{}\nj/k move   enter read   n memories   tab close",
                 open.message
             );
             text.0 = out;
@@ -407,6 +417,19 @@ mod screen {
                 r.station.name(),
                 bill(r)
             );
+        }
+    }
+
+    /// What the survivor remembers of the accident, earliest first.
+    fn memories(out: &mut String, memory: &Memory, seed: universe_core::Seed) {
+        out.push_str("\nMEMORIES\n");
+        let recalled = universe_procgen::memory::Memories::embedded().recalled(
+            Graph::embedded(),
+            &memory.0,
+            seed,
+        );
+        for line in &recalled {
+            let _ = writeln!(out, "  - {line}");
         }
     }
 

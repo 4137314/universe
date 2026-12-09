@@ -77,7 +77,10 @@ fn connect(mut commands: Commands, session: Res<Session>, config: Res<Config>) {
     match NetHandle::spawn(config.0.clone()) {
         Ok(handle) => {
             info!("p2p online as {}", handle.local_peer_id());
-            handle.send(NetCommand::Subscribe(world_topic(session.seed, 1)));
+            handle.send(NetCommand::Subscribe(world_topic(
+                session.seed,
+                session.generation,
+            )));
             commands.insert_resource(Network { handle, peers: 0 });
         }
         Err(e) => warn!("p2p unavailable, playing offline: {e}"),
@@ -90,7 +93,7 @@ fn flush(net: Option<Res<Network>>, session: Option<Res<Session>>, mut outbox: R
     let (Some(net), Some(session)) = (net, session) else {
         return;
     };
-    let topic = world_topic(session.seed, 1);
+    let topic = world_topic(session.seed, session.generation);
     for m in messages {
         net.publish(&topic, m.encode());
     }
@@ -98,7 +101,7 @@ fn flush(net: Option<Res<Network>>, session: Option<Res<Session>>, mut outbox: R
 
 fn poll_network(mut net: ResMut<Network>, mut inbox: ResMut<Inbox>, session: Res<Session>) {
     inbox.0.clear();
-    let ours = world_topic(session.seed, 1);
+    let ours = world_topic(session.seed, session.generation);
     for event in net.handle.poll() {
         match event {
             NetEvent::Listening(addr) => info!("listening on {addr}"),

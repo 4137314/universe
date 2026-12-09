@@ -35,7 +35,10 @@ technology.
   with a cracked helmet and only survival basics plus a few seeded memories.
   Recipes unlock as you recover a map of real science (fire, metallurgy,
   glass, semiconductors, plasma...) by digging and crafting: `Tab`, then `n`.
-  Worlds saved before this keep everything.
+  Cities are ruins: hold `E` on a book to study it, dig a device next to a
+  workbench to take it apart, and key discoveries bring back memories of the
+  accident (`Tab`, `n`, `n`). Worlds saved before this keep everything,
+  intact cities included.
 - **Survive and build.** Mine with real tools (no one-hit breaking), smelt
   and fabricate at workbenches, furnaces and CNC fabricators; eat and drink
   (2500 kcal and 2.5 L a day, more in deserts); avoid lava and long falls.
