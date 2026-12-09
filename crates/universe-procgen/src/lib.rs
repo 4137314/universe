@@ -5,6 +5,7 @@
 //! be unit-tested, run headless on peers, and reused by any front end.
 
 pub mod anim;
+pub mod artefact;
 pub mod astro;
 pub mod ballistics;
 pub mod biome;

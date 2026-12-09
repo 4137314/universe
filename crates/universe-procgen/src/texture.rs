@@ -362,11 +362,98 @@ fn nature_texel(material: u8, x: u32, y: u32, seed: Seed, palette: &Palette, n: 
             }
             t
         }
+        21..=24 => artefact_texel(material, x, y, n),
         _ => station_texel(material, x, y, n),
     }
 }
 
 /// Crafting stations: readable at a glance by shape and colour.
+/// Books, drives, devices and terminals left in the ruins.
+fn artefact_texel(material: u8, x: u32, y: u32, n: f32) -> Texel {
+    let edge = x == 0 || y == 0 || x == TILE - 1 || y == TILE - 1;
+    match material {
+        // Book: a stack of coloured spines with pale page edges.
+        21 => {
+            let spine = y / 4;
+            let pages = x >= TILE - 3;
+            let colours = [[120, 40, 36], [40, 70, 110], [60, 96, 52], [140, 110, 60]];
+            let c = if pages {
+                scale([220, 210, 180], 0.9 + 0.1 * n)
+            } else if y.is_multiple_of(4) {
+                [30, 26, 22]
+            } else {
+                scale(colours[(spine % 4) as usize], 0.85 + 0.3 * n)
+            };
+            Texel::matte(c, 0.85)
+        }
+        // Data drive: a dark slab with a cyan status LED.
+        22 => {
+            if (11..13).contains(&x) && (3..5).contains(&y) {
+                let c = [40, 220, 230];
+                return Texel {
+                    albedo: c,
+                    emissive: scale(c, 0.8),
+                    roughness: unit(0.2),
+                    metallic: 0,
+                };
+            }
+            let c = if edge {
+                [20, 22, 26]
+            } else {
+                scale([44, 48, 56], 0.9 + 0.2 * n)
+            };
+            Texel {
+                albedo: c,
+                emissive: [0; 3],
+                roughness: unit(0.3),
+                metallic: unit(0.6),
+            }
+        }
+        // Device: grey housing with copper coil windings.
+        23 => {
+            let coil = (4..12).contains(&x) && (4..12).contains(&y);
+            let c = if coil {
+                if y.is_multiple_of(2) {
+                    scale([184, 115, 51], 0.9 + 0.2 * n)
+                } else {
+                    [110, 66, 30]
+                }
+            } else if edge {
+                [60, 62, 66]
+            } else {
+                scale([120, 124, 130], 0.9 + 0.15 * n)
+            };
+            Texel {
+                albedo: c,
+                emissive: [0; 3],
+                roughness: unit(0.45),
+                metallic: unit(0.8),
+            }
+        }
+        // Terminal: a dark screen with a dim green glow and a bezel.
+        24 => {
+            let screen = (2..14).contains(&x) && (2..10).contains(&y);
+            if screen {
+                let line = y.is_multiple_of(2) && x < 4 + (n * 8.0) as u32;
+                let c = if line { [60, 200, 90] } else { [10, 40, 20] };
+                return Texel {
+                    albedo: c,
+                    emissive: scale(c, 0.5),
+                    roughness: unit(0.1),
+                    metallic: 0,
+                };
+            }
+            Texel {
+                albedo: scale([70, 74, 80], 0.9 + 0.15 * n),
+                emissive: [0; 3],
+                roughness: unit(0.4),
+                metallic: unit(0.7),
+            }
+        }
+        _ => Texel::matte([0; 3], 1.0),
+    }
+}
+
 fn station_texel(material: u8, x: u32, y: u32, n: f32) -> Texel {
     let edge = x == 0 || y == 0 || x == TILE - 1 || y == TILE - 1;
     match material {

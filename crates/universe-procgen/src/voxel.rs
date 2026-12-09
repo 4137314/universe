@@ -7,7 +7,7 @@ use universe_core::Seed;
 pub const CHUNK: usize = 32;
 
 /// Number of voxel material ids, air included.
-pub const MATERIALS: usize = 21;
+pub const MATERIALS: usize = 25;
 
 /// A voxel's material id; `0` is empty space.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Default)]
@@ -36,6 +36,11 @@ impl Voxel {
     pub const WORKBENCH: Voxel = Voxel(18);
     pub const FURNACE: Voxel = Voxel(19);
     pub const FABRICATOR: Voxel = Voxel(20);
+    /// Artefacts left in the ruins (see [`crate::artefact`]).
+    pub const BOOK: Voxel = Voxel(21);
+    pub const DRIVE: Voxel = Voxel(22);
+    pub const DEVICE: Voxel = Voxel(23);
+    pub const TERMINAL: Voxel = Voxel(24);
 
     #[must_use]
     pub fn is_solid(self) -> bool {

@@ -45,13 +45,19 @@ pub enum ProtocolError {
     Utf8,
 }
 
-/// The gossipsub topic of a world.
+/// The gossipsub topic of a world. Generation 1 keeps the original name so
+/// older builds still meet; later generations get their own topic.
 #[must_use]
-pub fn world_topic(seed: u64) -> String {
-    format!(
+pub fn world_topic(seed: u64, generation: u8) -> String {
+    let base = format!(
         "universe/v{}/world/{seed:016x}",
         universe_core::PROTOCOL_VERSION
-    )
+    );
+    if generation <= 1 {
+        base
+    } else {
+        format!("{base}/g{generation}")
+    }
 }
 
 const POSE: u8 = 1;
@@ -277,8 +283,21 @@ mod tests {
     }
 
     #[test]
+    fn topics_separate_generations() {
+        assert_eq!(
+            world_topic(7, 1),
+            format!(
+                "universe/v{}/world/{:016x}",
+                universe_core::PROTOCOL_VERSION,
+                7
+            )
+        );
+        assert_ne!(world_topic(7, 2), world_topic(7, 1));
+    }
+
+    #[test]
     fn topics_separate_worlds_and_versions() {
-        assert_ne!(world_topic(1), world_topic(2));
-        assert!(world_topic(1).contains(&universe_core::PROTOCOL_VERSION.to_string()));
+        assert_ne!(world_topic(1, 1), world_topic(2, 1));
+        assert!(world_topic(1, 1).contains(&universe_core::PROTOCOL_VERSION.to_string()));
     }
 }

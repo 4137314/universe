@@ -102,8 +102,13 @@ enum Cell {
     Street {
         lane: bool,
     },
-    Sidewalk,
+    Sidewalk {
+        /// Lying on the pavement; air if none.
+        artefact: Voxel,
+    },
     Tower {
+        /// Non-zero for a ruin: a per-column hash deciding what broke.
+        ruin: u64,
         top: i32,
         edge: bool,
         corner: bool,
@@ -119,16 +124,50 @@ pub struct WorldParams {
     pub planet: Planet,
     pub terrain: TerrainParams,
     pub city: CityParams,
+    /// 1: intact cities (worlds saved before the crash story); 2: ruins
+    /// with artefacts. Part of the seed contract: peers must agree on it.
+    pub generation: u8,
 }
 
+/// Chance that a sidewalk or plaza column holds an artefact (generation 2).
+const ARTEFACT_CHANCE: f32 = 0.006;
+
 impl WorldParams {
+    /// A world of the first generation (intact cities).
     #[must_use]
     pub fn new(seed: Seed) -> Self {
+        Self::with_generation(seed, 1)
+    }
+
+    #[must_use]
+    pub fn with_generation(seed: Seed, generation: u8) -> Self {
         Self {
             seed,
             planet: Planet::for_seed(seed),
             terrain: TerrainParams::for_planet(seed),
             city: CityParams::for_planet(seed),
+            generation,
+        }
+    }
+
+    fn ruined(&self) -> bool {
+        self.generation >= 2
+    }
+
+    /// The artefact lying on a sidewalk column, or air.
+    fn artefact(&self, x: i32, z: i32) -> Voxel {
+        if !self.ruined() {
+            return Voxel::AIR;
+        }
+        let mut rng = self.seed.derive("artefacts").derive_coords([x, 0, z]).rng();
+        if rng.next_f32() >= ARTEFACT_CHANCE {
+            return Voxel::AIR;
+        }
+        match rng.next_f32() {
+            k if k < 0.45 => Voxel::BOOK,
+            k if k < 0.80 => Voxel::DEVICE,
+            k if k < 0.95 => Voxel::DRIVE,
+            _ => Voxel::TERMINAL,
         }
     }
 
@@ -249,7 +288,9 @@ impl WorldParams {
             // Glowing lane markers, dashed, down the middle of each street.
             let lane = (bx == c.street / 2 && bz >= c.street && z.rem_euclid(6) < 3)
                 || (bz == c.street / 2 && bx >= c.street && x.rem_euclid(6) < 3);
-            Cell::Street { lane }
+            Cell::Street {
+                lane: lane && !self.ruined(),
+            }
         } else {
             let plot = self.seed.derive("plots").derive_coords([
                 x.div_euclid(c.block),
@@ -260,7 +301,9 @@ impl WorldParams {
             let (lo, hi) = (c.street + 1, c.block - 2);
             let inside = (lo..=hi).contains(&bx) && (lo..=hi).contains(&bz);
             if !inside || rng.next_f32() < PLAZA_CHANCE {
-                Cell::Sidewalk
+                Cell::Sidewalk {
+                    artefact: self.artefact(x, z),
+                }
             } else {
                 let floors = c.min_floors
                     + (rng.next_u64() % (c.max_floors - c.min_floors + 1) as u64) as i32;
@@ -268,6 +311,13 @@ impl WorldParams {
                 let edge_z = bz == lo || bz == hi;
                 let along = if edge_x { bz } else { bx };
                 Cell::Tower {
+                    ruin: if self.ruined() {
+                        universe_core::splitmix64(
+                            self.seed.derive("ruins").derive_coords([x, 0, z]).0,
+                        ) | 1
+                    } else {
+                        0
+                    },
                     top: ground + floors * c.floor_height,
                     edge: edge_x || edge_z,
                     corner: edge_x && edge_z,
@@ -371,8 +421,10 @@ impl Column {
                             Voxel::ASPHALT
                         }
                     }
-                    Cell::Sidewalk if y == ground => Voxel::CONCRETE,
+                    Cell::Sidewalk { .. } if y == ground => Voxel::CONCRETE,
+                    Cell::Sidewalk { artefact } if y == ground + 1 => artefact,
                     Cell::Tower {
+                        ruin,
                         top,
                         edge,
                         corner,
@@ -382,21 +434,30 @@ impl Column {
                         let level = y - ground;
                         let storey = level / floor;
                         let slab = level.rem_euclid(floor) == 0;
+                        // Ruins: most lights dead, a pane in four broken.
+                        let roll = |k: i32| universe_core::splitmix64(ruin ^ k as u64);
+                        let dark = |k: i32| ruin != 0 && roll(k) % 10 != 0;
                         if y == top {
-                            if edge { Voxel::NEON } else { Voxel::PANEL }
+                            if edge && !dark(-1) {
+                                Voxel::NEON
+                            } else {
+                                Voxel::PANEL
+                            }
                         } else if !edge {
                             Voxel::PANEL
                         } else if corner {
                             Voxel::CONCRETE
                         } else if slab {
                             // A neon band every third storey.
-                            if storey % 3 == 2 {
+                            if storey % 3 == 2 && !dark(storey) {
                                 Voxel::NEON
                             } else {
                                 Voxel::PANEL
                             }
                         } else if pillar {
                             Voxel::PANEL
+                        } else if ruin != 0 && roll(storey + 1000) % 4 == 0 {
+                            Voxel::AIR
                         } else {
                             Voxel::GLASS
                         }
@@ -417,6 +478,72 @@ mod tests {
     /// Columns on a spiral-free grid around the origin, enough to cross districts.
     fn columns() -> impl Iterator<Item = (i32, i32)> {
         (-40..40).flat_map(|i| (-40..40).map(move |j| (i * 7, j * 7)))
+    }
+
+    #[test]
+    fn generation_one_is_unchanged() {
+        for seed in [1, 9, 42, 77] {
+            let (a, b) = (
+                WorldParams::new(Seed(seed)),
+                WorldParams::with_generation(Seed(seed), 1),
+            );
+            assert_eq!(a, b);
+            for c in [
+                [0, 0, 0],
+                [1, 0, -2],
+                [-3, 0, 4],
+                [5, 1, 5],
+                [-6, 0, -6],
+                [2, -1, 7],
+            ] {
+                assert_eq!(Chunk::generate(&a, c), Chunk::generate(&b, c));
+            }
+        }
+    }
+
+    #[test]
+    fn ruins_have_artefacts_and_fewer_lights() {
+        let mut found = false;
+        let mut totals = (0, 0);
+        for seed in 1..=8 {
+            let (old, ruin) = (
+                WorldParams::new(Seed(seed)),
+                WorldParams::with_generation(Seed(seed), 2),
+            );
+            let neon = |w: &WorldParams| {
+                columns()
+                    .filter(|&(x, z)| w.in_city(x, z))
+                    .map(|(x, z)| {
+                        (0..=w.surface_at(x, z) + 1)
+                            .filter(|&y| w.voxel_at(x, y, z) == Voxel::NEON)
+                            .count()
+                    })
+                    .sum::<usize>()
+            };
+            let (o, r) = (neon(&old), neon(&ruin));
+            assert!(r <= o, "seed {seed}: {r} > {o}");
+            totals.0 += o;
+            totals.1 += r;
+            found |= (-400..400).any(|x| {
+                (-400..400).step_by(3).any(|z| {
+                    let y = ruin.surface_at(x, z) + 1;
+                    crate::artefact::kind(ruin.voxel_at(x, y, z)).is_some()
+                        || crate::artefact::kind(ruin.voxel_at(x, y - 1, z)).is_some()
+                })
+            });
+            assert!(
+                !columns().any(|(x, z)| {
+                    let y = old.surface_at(x, z) + 1;
+                    crate::artefact::kind(old.voxel_at(x, y, z)).is_some()
+                }),
+                "generation 1 has no artefacts"
+            );
+        }
+        assert!(found, "no artefact in eight ruined worlds");
+        assert!(
+            totals.1 * 2 < totals.0,
+            "ruins keep most lights: {totals:?}"
+        );
     }
 
     #[test]

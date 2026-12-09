@@ -390,7 +390,7 @@ mod tests {
 
     #[test]
     fn peers_in_the_same_world_exchange_messages() {
-        let topic = protocol::world_topic(7);
+        let topic = protocol::world_topic(7, 1);
         let a = NetHandle::spawn(local_only()).unwrap();
         let Some(NetEvent::Listening(addr)) = wait_for(&a, |e| matches!(e, NetEvent::Listening(_)))
         else {

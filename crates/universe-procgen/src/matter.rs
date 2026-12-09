@@ -268,6 +268,29 @@ fn built(voxel: Voxel) -> Option<Material> {
                 (Silicon, 0.02),
             ],
         ),
+        // Artefacts: light enough to pick up by hand.
+        Voxel::BOOK => m("paper", 700.0, 2.0, 0.5, &[(Carbon, 0.45)]),
+        Voxel::DRIVE => m(
+            "data drive",
+            1_500.0,
+            3.0,
+            0.5,
+            &[(Aluminium, 0.5), (Silicon, 0.1), (Copper, 0.05)],
+        ),
+        Voxel::DEVICE => m(
+            "machine parts",
+            2_000.0,
+            4.0,
+            0.5,
+            &[(Iron, 0.4), (Copper, 0.15), (Aluminium, 0.2)],
+        ),
+        Voxel::TERMINAL => m(
+            "terminal",
+            1_800.0,
+            5.0,
+            0.5,
+            &[(Aluminium, 0.35), (Silicon, 0.25), (Copper, 0.05)],
+        ),
         _ => None,
     }
 }
