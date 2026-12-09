@@ -80,6 +80,13 @@ class Rig:
         """Pose bases from desired armature-space matrices (`world`) and
         rest-relative rotations about armature axes (`local`, Quaternion
         or (Quaternion, Vector offset)). Returns name -> basis Matrix."""
+        return self._fk(world, local)[1]
+
+    def posed(self, world: dict, local: dict) -> dict:
+        """Armature-space matrices of every bone for the same inputs."""
+        return self._fk(world, local)[0]
+
+    def _fk(self, world: dict, local: dict):
         posed, basis = {}, {}
         for name in self.order:
             parent = self.parent[name]
@@ -97,7 +104,7 @@ class Rig:
                 b = Matrix.Identity(4)
             basis[name] = b
             posed[name] = above @ rel @ b
-        return basis
+        return posed, basis
 
     def key(self, frame: int, basis: dict):
         for name, b in basis.items():

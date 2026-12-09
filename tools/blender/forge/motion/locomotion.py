@@ -8,9 +8,9 @@ function of the cycle position, so the last frame equals the first.
 
 import math
 
-from mathutils import Matrix, Vector
+from mathutils import Vector
 
-from . import kit
+from . import kit, posture
 
 # Ground speed m/s, cycle seconds, stance fraction, foot lift m, pelvis bob m
 # (+ highest at mid-stance like a walk, - lowest like a run), pelvis drop m,
@@ -27,9 +27,6 @@ DEFAULTS = {
     "crouch_walk": dict(speed=1.2, period=1.1, duty=0.65, lift=0.08, bob=0.012, drop=0.3,
                         lean=0.35, arm=0.15, elbow=0.9, tail=0.2),
 }
-FORWARD = Vector((0, 1, 0))
-
-
 def params(clip_spec) -> dict:
     """Clip parameters, with the period rounded to whole frames so the
     stance speed is exactly the ground speed."""
@@ -60,63 +57,50 @@ def _foot(rig, side, u, p):
     return rest + Vector((0, y, z)), max(-1.0, min(1.0, behind))
 
 
-def pose(rig, u, p):
-    """(world, local) bone targets at cycle position u in [0, 1)."""
-    world, local = {}, {}
+def pose(rig, u, p) -> posture.Body:
+    """The body at cycle position u in [0, 1)."""
     duty = p["duty"]
+    moving = p["speed"] > 0
     # Pelvis: bob twice per cycle, sway once, lean and twist.
-    bob = p["bob"] * math.cos(2 * math.pi * 2 * (u - duty / 2)) if p["speed"] else 0.0
-    breath = 0.006 * kit.wave(u) if p["speed"] == 0 else 0.0
-    sway = (0.025 if p["speed"] else 0.008) * kit.wave(u, 1, 0.25)
+    bob = p["bob"] * math.cos(2 * math.pi * 2 * (u - duty / 2)) if moving else 0.0
+    breath = 0.0 if moving else 0.006 * kit.wave(u)
+    sway = (0.025 if moving else 0.008) * kit.wave(u, 1, 0.25)
     twist = 0.08 * kit.wave(u, 1, 0.25) * min(1.0, p["speed"] / 2)
-    rest_p = rig.rest["pelvis"]
-    rot = kit.about((0, 0, 1), twist) @ kit.about((1, 0, 0), -p["lean"])
-    m = rot.to_matrix().to_4x4() @ rest_p.to_3x3().to_4x4()
-    m.translation = rest_p.translation + Vector((sway, 0, bob - p["drop"] + breath))
-    world["pelvis"] = m
-    to_pelvis = m @ rest_p.inverted()
-    # Legs: foot targets, a digitigrade ankle that tips with the stride,
-    # then two-bone IK for thigh and shin.
+    body = posture.Body(
+        pelvis_offset=Vector((sway, 0, bob - p["drop"] + breath)),
+        pelvis_rot=posture.pelvis(pitch=p["lean"], yaw=twist),
+    )
+    # Feet: planted or swinging; the digitigrade ankle tips with the stride.
     for side in ("l", "r"):
         foot, behind = _foot(rig, side, u, p)
-        ankle_len = rig.length[f"ankle_{side}"]
-        tip = Vector((0, 0.12 - 0.55 * behind, -1)).normalized()
-        if p["speed"] == 0:
-            tip = (rig.tail(f"ankle_{side}") - rig.head(f"ankle_{side}")).normalized()
-        ankle_top = foot - tip * ankle_len
-        hip = to_pelvis @ rig.head(f"thigh_{side}")
-        knee, reach = kit.two_bone_ik(hip, ankle_top, rig.length[f"thigh_{side}"],
-                                      rig.length[f"shin_{side}"], hip + Vector((0, 1, -0.4)))
-        world[f"thigh_{side}"] = rig.aim(f"thigh_{side}", knee - hip, hip)
-        world[f"shin_{side}"] = rig.aim(f"shin_{side}", reach - knee, knee)
-        world[f"ankle_{side}"] = rig.aim(f"ankle_{side}", tip, reach)
-        heel = reach + tip * ankle_len
+        if not moving:
+            body.feet[side] = (foot, None, 0.0)
+            continue
+        tip = Vector((0, 0.12 - 0.55 * behind, -1))
         lift = foot.z - rig.tail(f"ankle_{side}").z
-        droop = -0.5 * min(1.0, lift / max(p["lift"], 1e-6)) if p["speed"] else 0.0
-        fdir = kit.about((1, 0, 0), droop) @ (rig.tail(f"foot_{side}") - rig.head(f"foot_{side}"))
-        world[f"foot_{side}"] = rig.aim(f"foot_{side}", fdir, heel)
-        toe_at = heel + fdir.normalized() * rig.length[f"foot_{side}"]
-        world[f"toe_{side}"] = rig.aim(f"toe_{side}", kit.about((1, 0, 0), droop * 0.5) @ FORWARD, toe_at)
+        droop = -0.5 * min(1.0, lift / max(p["lift"], 1e-6))
+        body.feet[side] = (foot, tip, droop)
+    loc = body.local
     # Spine counter-twists the pelvis; the head stays level.
-    for i, name in enumerate(("spine_01", "spine_02", "spine_03")):
-        local[name] = kit.about((0, 0, 1), -twist * 0.6) @ kit.about((1, 0, 0), 0.01 * kit.wave(u) if not p["speed"] else 0.0)
-    local["neck"] = kit.about((1, 0, 0), p["lean"] * 0.45)
-    local["head"] = kit.about((1, 0, 0), p["lean"] * 0.45 - (0.02 * kit.wave(u, 1, 0.1) if not p["speed"] else 0.0))
+    for name in ("spine_01", "spine_02", "spine_03"):
+        loc[name] = kit.about((0, 0, 1), -twist * 0.6) @ kit.about(
+            (1, 0, 0), 0.0 if moving else 0.01 * kit.wave(u))
+    loc["neck"] = kit.about((1, 0, 0), p["lean"] * 0.45)
+    loc["head"] = kit.about((1, 0, 0), p["lean"] * 0.45 - (0.0 if moving else 0.02 * kit.wave(u, 1, 0.1)))
     # Arms swing against the legs; elbows bend with speed.
     for side, sx in (("l", 1), ("r", -1)):
         swing = p["arm"] * math.cos(2 * math.pi * u) * (-1 if side == "l" else 1)
-        local[f"clavicle_{side}"] = kit.about((0, 1, 0), sx * 0.02 * kit.wave(u, 2))
-        local[f"upperarm_{side}"] = kit.about((1, 0, 0), swing) @ kit.about((0, 1, 0), -sx * 0.14)
-        local[f"forearm_{side}"] = kit.about((1, 0, 0), p["elbow"] + 0.3 * max(0.0, swing))
-        local[f"hand_{side}"] = kit.about((1, 0, 0), 0.15)
+        loc[f"clavicle_{side}"] = kit.about((0, 1, 0), sx * 0.02 * kit.wave(u, 2))
+        loc[f"upperarm_{side}"] = kit.about((1, 0, 0), swing) @ kit.about((0, 1, 0), -sx * 0.14)
+        loc[f"forearm_{side}"] = kit.about((1, 0, 0), p["elbow"] + 0.3 * max(0.0, swing))
+        loc[f"hand_{side}"] = kit.about((1, 0, 0), 0.15)
     # The tail lifts with speed and whips a little behind the hips.
     for i in range(1, 5):
-        lag = 0.08 * i
-        yaw = (0.05 + 0.04 * i) * kit.wave(u, 1, 0.25 - lag) * (1 if p["speed"] else 0.6)
-        local[f"tail_0{i}"] = kit.about((0, 0, 1), yaw) @ kit.about((1, 0, 0), -p["tail"] / 4)
+        yaw = (0.05 + 0.04 * i) * kit.wave(u, 1, 0.25 - 0.08 * i) * (1 if moving else 0.6)
+        loc[f"tail_0{i}"] = kit.about((0, 0, 1), yaw) @ kit.about((1, 0, 0), -p["tail"] / 4)
     for side in ("l", "r"):
-        local[f"crest_{side}"] = kit.about((1, 0, 0), -2.0 * bob)
-    return world, local
+        loc[f"crest_{side}"] = kit.about((1, 0, 0), -2.0 * bob)
+    return body
 
 
 def build(rig, clip_spec):
@@ -124,8 +108,7 @@ def build(rig, clip_spec):
     act = kit.new_action(rig, clip_spec.name)
     n = kit.frames(p["period"])
     for f in range(n + 1):
-        world, local = pose(rig, (f % n) / n, p)
-        rig.key(f, rig.solve(world, local))
+        rig.key(f, posture.solve(rig, pose(rig, (f % n) / n, p)))
     act["stride_m"] = p["speed"] * p["period"]
     act["speed"] = p["speed"]
     act["loop"] = True
