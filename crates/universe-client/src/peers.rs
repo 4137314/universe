@@ -14,6 +14,48 @@ pub const STALE: f32 = 5.0;
 /// Further than this from where we drew them, a peer snaps instead of gliding.
 pub const SNAP: f32 = 8.0;
 
+/// Most remote avatars drawn at once; further peers are ignored.
+pub const MAX_PEERS: usize = 32;
+/// A peer can only change voxels within this distance of where it stands.
+pub const EDIT_REACH: f32 = 8.0;
+/// Edits per second a peer may make, and how many it may save up.
+pub const EDIT_RATE: f32 = 12.0;
+pub const EDIT_BURST: f32 = 24.0;
+
+/// A remote peer's right to change the world: rate budget and reach.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EditBudget {
+    pub tokens: f32,
+}
+
+impl Default for EditBudget {
+    fn default() -> Self {
+        Self { tokens: EDIT_BURST }
+    }
+}
+
+impl EditBudget {
+    /// Refills the budget over `dt` seconds.
+    pub fn refill(&mut self, dt: f32) {
+        self.tokens = (self.tokens + EDIT_RATE * dt).min(EDIT_BURST);
+    }
+
+    /// Whether a peer standing at `feet` (if seen) may set `cell`; spends a
+    /// token when it may.
+    pub fn allow(&mut self, feet: Option<[f32; 3]>, cell: [i32; 3]) -> bool {
+        let Some(feet) = feet else {
+            return false;
+        };
+        let centre = cell.map(|c| c as f32 + 0.5);
+        let d2: f32 = (0..3).map(|a| (centre[a] - feet[a]).powi(2)).sum();
+        if d2 > EDIT_REACH * EDIT_REACH || self.tokens < 1.0 {
+            return false;
+        }
+        self.tokens -= 1.0;
+        true
+    }
+}
+
 /// The pose last sent: position, yaw and pitch.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Sent {
@@ -72,6 +114,28 @@ mod tests {
     }
 
     #[test]
+    fn peers_only_edit_near_themselves_and_at_a_human_rate() {
+        let mut b = EditBudget::default();
+        assert!(!b.allow(None, [0, 0, 0]), "an unseen peer edits nothing");
+        assert!(!b.allow(Some([0.0, 0.0, 0.0]), [40, 0, 0]), "out of reach");
+        assert!(b.allow(Some([0.0, 0.0, 0.0]), [3, 1, -2]));
+        let mut granted = 1;
+        while b.allow(Some([0.0; 3]), [1, 0, 0]) {
+            granted += 1;
+            assert!(granted < 1000, "the budget must run out");
+        }
+        assert_eq!(granted, EDIT_BURST as i32);
+        b.refill(0.5);
+        let mut more = 0;
+        while b.allow(Some([0.0; 3]), [1, 0, 0]) {
+            more += 1;
+        }
+        assert_eq!(more, (EDIT_RATE * 0.5) as i32);
+        b.refill(1e6);
+        assert!(b.tokens <= EDIT_BURST);
+    }
+
+    #[test]
     fn remote_players_glide_but_snap_on_teleports() {
         let a = glide([0.0; 3], [1.0, 0.0, 0.0], 1.0 / 60.0);
         assert!(a[0] > 0.0 && a[0] < 1.0, "{a:?}");
@@ -101,7 +165,7 @@ mod systems {
     use universe_procgen::voxel::Voxel;
     use universe_render::{DirtyChunks, InWorld, WorldGen};
 
-    use super::{STALE, Sent, glide, should_send};
+    use super::{EditBudget, MAX_PEERS, STALE, Sent, glide, should_send};
     use crate::dialogue::News;
     use crate::models::{Gait, spawn_model};
     use crate::network::{Inbox, Network, Outbox};
@@ -114,6 +178,7 @@ mod systems {
         target: Vec3,
         yaw: f32,
         silent: f32,
+        budget: EditBudget,
     }
 
     /// Remote avatars by peer id.
@@ -194,12 +259,16 @@ mod systems {
                         r.silent = 0.0;
                         continue;
                     }
+                    if remotes.0.len() >= MAX_PEERS {
+                        continue;
+                    }
                     let root = commands
                         .spawn((
                             Remote {
                                 target,
                                 yaw: *yaw,
                                 silent: 0.0,
+                                budget: EditBudget::default(),
                             },
                             Transform::from_translation(target),
                             Visibility::default(),
@@ -212,8 +281,19 @@ mod systems {
                     news.post(&["a traveller arrived".to_owned()]);
                 }
                 GameMessage::Edit { cell, voxel } if *voxel < MATERIALS => {
-                    debug!("{peer} set {cell:?} to {voxel}");
-                    world.set(*cell, Voxel(*voxel), &mut dirty);
+                    // Only a peer we can see, standing near the cell, at a
+                    // human rate: a hostile peer cannot rewrite the world.
+                    let sender = remotes.0.get(peer).and_then(|&e| avatars.get_mut(e).ok());
+                    let allowed = sender.is_some_and(|mut r| {
+                        let feet = r.target.to_array();
+                        r.budget.allow(Some(feet), *cell)
+                    });
+                    if allowed {
+                        debug!("{peer} set {cell:?} to {voxel}");
+                        world.set(*cell, Voxel(*voxel), &mut dirty);
+                    } else {
+                        debug!("refused edit of {cell:?} from {peer}");
+                    }
                 }
                 GameMessage::Edit { .. } => {}
                 GameMessage::Chat(line) => {
@@ -235,6 +315,7 @@ mod systems {
         let dt = time.delta_secs();
         for (entity, mut r, mut transform, mut gait) in &mut avatars {
             r.silent += dt;
+            r.budget.refill(dt);
             if r.silent > STALE {
                 commands.entity(entity).despawn();
                 remotes.0.retain(|_, e| *e != entity);

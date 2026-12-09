@@ -96,8 +96,9 @@ fn flush(net: Option<Res<Network>>, session: Option<Res<Session>>, mut outbox: R
     }
 }
 
-fn poll_network(mut net: ResMut<Network>, mut inbox: ResMut<Inbox>) {
+fn poll_network(mut net: ResMut<Network>, mut inbox: ResMut<Inbox>, session: Res<Session>) {
     inbox.0.clear();
+    let ours = world_topic(session.seed);
     for event in net.handle.poll() {
         match event {
             NetEvent::Listening(addr) => info!("listening on {addr}"),
@@ -108,6 +109,9 @@ fn poll_network(mut net: ResMut<Network>, mut inbox: ResMut<Inbox>) {
             NetEvent::PeerDisconnected(peer) => {
                 net.peers = net.peers.saturating_sub(1);
                 info!("peer left: {peer}");
+            }
+            NetEvent::Message { topic, from, .. } if topic != ours => {
+                debug!("ignored a message on {topic} from {from}");
             }
             NetEvent::Message { topic, from, data } => match GameMessage::decode(&data) {
                 Ok(m) => inbox.0.push((from.to_string(), m)),
