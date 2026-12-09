@@ -220,19 +220,20 @@ The HUD is assembled from **modules**. Each one is a separate Bevy plugin behind
   - A full repair makes the wreck an `OwnedShip` for the existing launch flow (`ships.rs`): hydrogen from electrolysis, Δv and propellant from `astro.rs`.
 - **No more buying ships** in new worlds. The dialogue option to buy a shuttle is removed for them. Old worlds keep it.
 
-### 6b. Multiplayer: where each survivor crashes
+### 6b. Multiplayer and the universe: where each survivor crashes
 
-This is the user's call: survivors crash apart, so nobody meets a hostile player while they are still weak.
+These are the user's calls: survivors crash apart, so nobody meets a hostile player while weak, and **the universe is unbounded**. The universe is not a fixed set of planets. It is an endless lattice of star systems derived from a single universe seed plus coordinates. Every peer derives the same systems, and the p2p network shares only edits and discoveries.
 
 - **Identity.** Each survivor has a stable **survivor id**:
   - the libp2p peer id when online;
   - a seeded id stored in the save when offline.
-- **Planet.** Starting a world crashes the survivor on a planet chosen as `planet = f(system seed, survivor id)` among the system's 5 planets (`astro::PLANETS`). Two players who start the same world usually land on **different planets** of the same system. They meet only after one of them repairs their ship and flies.
+- **Crash site.** A new survivor crashes at `f(universe seed, survivor id)`: a system and planet of their own, usually far from other players'. Players meet once they repair a ship and fly.
 - **Crashing with friends.** Joining a friend explicitly (an invite, or `--peer` with "crash with them") puts you on **their planet**, with your own wreck at least 1 km from theirs.
-- **Overflow.** With more than 5 survivors in a system, planets are shared, and every wreck is at least 1 km from every other.
-- **What is per survivor.** Knowledge, memories, equipment and the wreck's repair state belong to each survivor and live in their local save. Every wreck is a separate object, placed by `f(system seed, survivor id)`. The protocol needs no new messages.
-- **Later design.** A crew sharing one wreck is not in this design.
-- **PvP.** The game has no player-versus-player damage today. This design adds none, and the separation also keeps early edit griefing away.
+- **What is per survivor.** Knowledge, memories, equipment and the repair state of the wreck. They live in the survivor's local save. The protocol needs no new messages for this design.
+- **Not in this design.** The unbounded universe itself (coordinates, system streaming, p2p topics per system), piloting ships through space with seamless landings in the style of No Man's Sky, and realistic object geometry. Each gets its own design: "universe and spaceflight", and the "Blender modular kit". Until then:
+  - stage 1 crashes the survivor on the world being created;
+  - stage 4 launches through today's `ships.rs` trip flow, which the spaceflight design will replace.
+- **PvP.** The game has no player-versus-player damage. This design adds none.
 
 ### 7. Scenarios
 
