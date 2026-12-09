@@ -9,7 +9,7 @@
 use bevy::prelude::*;
 use bevy::window::{CursorGrabMode, CursorOptions};
 use universe_procgen::anim::Action;
-use universe_procgen::ballistics::{Impact, Sphere, damage, fire};
+use universe_procgen::ballistics::{Impact, Kind, Sphere, Weapon, damage, fire};
 use universe_procgen::craft::Item;
 use universe_procgen::society::{Deed, Job, Society};
 use universe_procgen::sound::Effect;
@@ -21,7 +21,7 @@ use crate::creatures::{Alien, STRIKE, Species};
 use crate::dialogue::{Dialogue, Jobs, News, Politics};
 use crate::inventory::Inventory;
 use crate::models::Gait;
-use crate::player::{Player, eye};
+use crate::player::{Player, Recoil, eye};
 use crate::settings_ui::ConsoleOpen;
 use crate::vitals::Vitals;
 
@@ -80,6 +80,7 @@ struct Outcome<'w> {
     news: ResMut<'w, News>,
     tracers: ResMut<'w, Tracers>,
     sfx: ResMut<'w, Sfx>,
+    recoil: ResMut<'w, Recoil>,
 }
 
 #[allow(clippy::too_many_arguments, reason = "Bevy system parameters")]
@@ -104,6 +105,7 @@ fn shoot(
         news,
         tracers,
         sfx,
+        recoil: kick,
     } = &mut out;
     *cooldown = (*cooldown - time.delta_secs()).max(0.0);
     let Some(Some(Item::Weapon(arm))) = inventory.hotbar.get(inventory.selected).copied() else {
@@ -130,6 +132,7 @@ fn shoot(
         return;
     }
     *cooldown = weapon.cycle;
+    kick.0 += recoil(weapon);
     sfx.play(if weapon.needs_ammo {
         Effect::Gunshot
     } else {
@@ -186,6 +189,15 @@ fn shoot(
     commands.entity(entity).insert(Dead(CORPSE));
     if let Some(politics) = politics.as_mut() {
         killed(&mut politics.0, faction, jobs, news);
+    }
+}
+
+/// Upward view kick of a shot, radians: from the slug's momentum (what the
+/// shooter's hands absorb), a fixed twitch for a beam.
+fn recoil(weapon: &Weapon) -> f32 {
+    match weapon.kind {
+        Kind::Slug { mass, velocity, .. } => (0.008 * mass * velocity).min(0.12),
+        Kind::Beam { .. } => 0.004,
     }
 }
 
@@ -276,6 +288,14 @@ mod tests {
         assert!(jobs.0.is_empty());
         assert!((s.credits - credits - 300.0).abs() < 1e-3);
         assert!(news.text.contains("contract done"));
+    }
+
+    #[test]
+    fn recoil_follows_momentum() {
+        use universe_procgen::ballistics::{COILGUN, LASER, PISTOL, RIFLE};
+        assert!(recoil(&RIFLE) > recoil(&PISTOL));
+        assert!(recoil(&COILGUN) > recoil(&RIFLE));
+        assert!(recoil(&COILGUN) <= 0.12 && recoil(&LASER) < recoil(&PISTOL));
     }
 
     #[test]

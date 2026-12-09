@@ -1,6 +1,7 @@
 //! First-person player: walks, sprints and jumps under gravity, collides with
 //! the voxel world. `F2` toggles a debug noclip flight.
 
+use bevy::camera::Projection;
 use bevy::input::mouse::AccumulatedMouseMotion;
 use bevy::prelude::*;
 use bevy::window::{CursorGrabMode, CursorOptions};
@@ -12,7 +13,9 @@ use universe_render::{WorldCamera, WorldGen};
 
 use crate::crafting::CraftingOpen;
 use crate::keymap::{Action, Keymap};
-use crate::movement::{JumpTimers, MANTLE_TIME, SLIDE_TIME, accelerate, mantle_path, slide_speed};
+use crate::movement::{
+    JumpTimers, MANTLE_TIME, SLIDE_TIME, accelerate, approach, head_bob, mantle_path, slide_speed,
+};
 use crate::settings::Settings;
 use crate::settings_ui::ConsoleOpen;
 use crate::vitals::Vitals;
@@ -96,13 +99,14 @@ pub struct PlayerPlugin;
 impl Plugin for PlayerPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Vitals>()
+            .init_resource::<Recoil>()
             .add_systems(WorldReady, spawn)
             .add_systems(
                 Update,
                 (
                     grab_cursor,
                     toggle_noclip,
-                    (look, walk).chain().in_set(PlayerMove),
+                    (look, walk, camera_feel).chain().in_set(PlayerMove),
                 )
                     .in_set(InWorld),
             );
@@ -316,6 +320,62 @@ fn free_run(
         return (None, true);
     }
     (None, false)
+}
+
+/// Upward kick still to be applied to the view, radians (weapons add to it).
+#[derive(Resource, Debug, Default)]
+pub struct Recoil(pub f32);
+
+/// How fast a recoil kick is absorbed into the view, per second.
+const RECOIL_RATE: f32 = 25.0;
+/// Extra field of view, degrees, at full sprint and in a slide.
+const SPRINT_FOV: f32 = 6.0;
+const SLIDE_FOV: f32 = 10.0;
+
+/// Camera feel on top of the simulated body: head bob, a wider view at
+/// speed, and recoil eased into the aim.
+fn camera_feel(
+    time: Res<Time>,
+    settings: Res<Settings>,
+    third: Res<crate::avatar::ThirdPerson>,
+    mut recoil: ResMut<Recoil>,
+    mut camera: Single<(&mut Player, &mut Transform, &mut Projection)>,
+    mut walked: Local<(f32, f32, f32)>,
+) {
+    let dt = time.delta_secs().min(MAX_DT);
+    let (player, transform, projection) = &mut *camera;
+    let (distance, pace, extra_fov) = &mut *walked;
+    // Recoil: a fast but not instant climb of the aim.
+    let kick = recoil.0 * (1.0 - (-RECOIL_RATE * dt).exp());
+    recoil.0 -= kick;
+    player.pitch = (player.pitch + kick).clamp(-PITCH_LIMIT, PITCH_LIMIT);
+    let [vx, _, vz] = player.body.vel;
+    let speed = vx.hypot(vz);
+    let target_pace = if player.body.grounded && !player.noclip && player.mantle.is_none() {
+        (speed / SPRINT).min(1.0)
+    } else {
+        0.0
+    };
+    *pace = approach(*pace, target_pace, 10.0, dt);
+    *distance += speed * dt;
+    let target_fov = if player.slide.is_some() {
+        SLIDE_FOV
+    } else if player.sprinting {
+        SPRINT_FOV
+    } else {
+        0.0
+    };
+    *extra_fov = approach(*extra_fov, target_fov, 6.0, dt);
+    if let Projection::Perspective(p) = &mut **projection {
+        p.fov = (settings.fov + *extra_fov).to_radians();
+    }
+    transform.rotation = Quat::from_euler(EulerRot::YXZ, player.yaw, player.pitch, 0.0);
+    if third.0 {
+        return;
+    }
+    let (bob, roll) = head_bob(*distance, *pace);
+    transform.translation.y += bob;
+    transform.rotation *= Quat::from_rotation_z(roll);
 }
 
 /// Advances a slide: starts one when crouching mid-sprint on the ground,

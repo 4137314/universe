@@ -103,9 +103,58 @@ pub fn slide_speed(t: f32, end: f32) -> f32 {
     end + (SLIDE_SPEED - end) * (1.0 - k) * (1.0 - k)
 }
 
+/// Head bob for `distance` walked at `pace` (0 standing, 1 sprinting):
+/// (vertical offset, roll), one dip per footfall.
+#[must_use]
+pub fn head_bob(distance: f32, pace: f32) -> (f32, f32) {
+    if pace <= 0.0 {
+        return (0.0, 0.0);
+    }
+    // A footfall every 0.8 m: the head dips on each, sways once per stride.
+    let step = distance * std::f32::consts::PI / 0.8;
+    let pace = pace.min(1.0);
+    (
+        -0.045 * pace * step.sin().abs(),
+        0.012 * pace * (step / 2.0).sin(),
+    )
+}
+
+/// Exponential approach of `current` to `target` at `rate` per second:
+/// frame-rate independent smoothing for camera effects.
+#[must_use]
+pub fn approach(current: f32, target: f32, rate: f32, dt: f32) -> f32 {
+    target + (current - target) * (-rate * dt).exp()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_head_bobs_only_when_moving_and_gently() {
+        assert_eq!(head_bob(3.7, 0.0), (0.0, 0.0));
+        let mut seen = (0.0f32, 0.0f32);
+        for i in 0..200 {
+            let (y, roll) = head_bob(i as f32 * 0.05, 1.0);
+            assert!(y.abs() <= 0.06 && roll.abs() <= 0.02);
+            seen = (seen.0.max(y.abs()), seen.1.max(roll.abs()));
+        }
+        assert!(seen.0 > 0.02 && seen.1 > 0.005, "{seen:?}");
+    }
+
+    #[test]
+    fn smoothing_is_frame_rate_independent() {
+        let mut a = 0.0;
+        for _ in 0..60 {
+            a = approach(a, 10.0, 5.0, 1.0 / 60.0);
+        }
+        let mut b = 0.0;
+        for _ in 0..240 {
+            b = approach(b, 10.0, 5.0, 1.0 / 240.0);
+        }
+        assert!((a - b).abs() < 1e-3, "{a} vs {b}");
+        assert!((a - 10.0 * (1.0 - (-5.0f32).exp())).abs() < 1e-3);
+    }
 
     #[test]
     #[allow(clippy::float_cmp, reason = "the ends are exact")]
