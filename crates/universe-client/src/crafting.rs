@@ -115,9 +115,9 @@ mod screen {
                 TextColor(Color::srgb(0.85, 0.95, 1.0)),
                 Node {
                     position_type: PositionType::Absolute,
-                    left: Val::Percent(18.0),
-                    top: Val::Percent(10.0),
-                    width: Val::Percent(64.0),
+                    left: Val::Percent(5.0),
+                    top: Val::Percent(6.0),
+                    max_width: Val::Percent(90.0),
                     padding: UiRect::all(Val::Px(18.0)),
                     ..default()
                 },
@@ -179,7 +179,7 @@ mod screen {
         world: Res<WorldGen>,
         player: Single<&Player>,
         politics: Option<Res<crate::dialogue::Politics>>,
-        jobs: Res<crate::dialogue::Jobs>,
+        (jobs, owned): (Res<crate::dialogue::Jobs>, Res<crate::ships::Possessions>),
         mut panel: Query<&mut Text, With<Panel>>,
     ) {
         let (Some(open), Ok(mut text)) = (open, panel.single_mut()) else {
@@ -242,6 +242,16 @@ mod screen {
             }
             for e in s.chronicle.iter().rev().take(3) {
                 let _ = writeln!(out, "  * {}", e.text);
+            }
+        }
+        if !owned.ships.is_empty() {
+            out.push_str("\nPOSSESSIONS\n");
+            for ship in &owned.ships {
+                let _ = writeln!(
+                    out,
+                    "  {}   shuttle on {}   H2 {:.0} kg",
+                    ship.name, ship.world, ship.hydrogen
+                );
             }
         }
         out.push_str("\nRECIPES                         station      needs (kg)\n");

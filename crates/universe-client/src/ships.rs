@@ -56,9 +56,9 @@ pub fn launch_check(ship: &OwnedShip, trip: &Trip) -> Result<(), String> {
 /// system share the base name; `None` is the home world itself.
 #[must_use]
 pub fn destination_name(world: &str, planet: Option<&str>) -> String {
-    let base = world.split(" · ").next().unwrap_or(world);
+    let base = world.split(" - ").next().unwrap_or(world);
     match planet {
-        Some(p) => format!("{base} · {p}"),
+        Some(p) => format!("{base} - {p}"),
         None => base.to_owned(),
     }
 }
@@ -102,12 +102,12 @@ mod tests {
 
     #[test]
     fn worlds_of_a_system_share_a_base_name() {
-        assert_eq!(destination_name("Home", Some("Vashar")), "Home · Vashar");
+        assert_eq!(destination_name("Home", Some("Vashar")), "Home - Vashar");
         assert_eq!(
-            destination_name("Home · Vashar", Some("Oolo")),
-            "Home · Oolo"
+            destination_name("Home - Vashar", Some("Oolo")),
+            "Home - Oolo"
         );
-        assert_eq!(destination_name("Home · Vashar", None), "Home");
+        assert_eq!(destination_name("Home - Vashar", None), "Home");
     }
 
     #[test]
@@ -418,6 +418,8 @@ mod screen {
             .and_then(|()| save::save(&root, &here_state, saver.edits()).map(|_| ()));
         match written {
             Ok(()) => {
+                // The exit save must not bring the ship back.
+                commands.insert_resource(here_state.possessions);
                 relaunch(&dest, session.online);
                 exit.write(AppExit::Success);
             }
