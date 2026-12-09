@@ -8,6 +8,7 @@
 
 use bevy::prelude::*;
 use bevy::window::{CursorGrabMode, CursorOptions};
+use universe_procgen::anim::Action;
 use universe_procgen::ballistics::{Impact, Sphere, damage, fire};
 use universe_procgen::craft::Item;
 use universe_procgen::society::{Deed, Job, Society};
@@ -19,6 +20,7 @@ use crate::crafting::CraftingOpen;
 use crate::creatures::{Alien, STRIKE, Species};
 use crate::dialogue::{Dialogue, Jobs, News, Politics};
 use crate::inventory::Inventory;
+use crate::models::Gait;
 use crate::player::{Player, eye};
 use crate::settings_ui::ConsoleOpen;
 use crate::vitals::Vitals;
@@ -29,6 +31,22 @@ const RANGE: f32 = 250.0;
 const STRIKE_DPS: f32 = 14.0;
 /// How long a tracer stays visible, s.
 const TRACER: f32 = 0.12;
+
+/// Seconds a body lies before it is cleared away.
+const CORPSE: f32 = 8.0;
+
+/// A killed alien: falls, lies still, then goes.
+#[derive(Component, Debug)]
+pub struct Dead(f32);
+
+fn clear_corpses(mut commands: Commands, time: Res<Time>, mut dead: Query<(Entity, &mut Dead)>) {
+    for (entity, mut left) in &mut dead {
+        left.0 -= time.delta_secs();
+        if left.0 <= 0.0 {
+            commands.entity(entity).despawn();
+        }
+    }
+}
 
 /// Recent shot paths, drawn as tracers.
 #[derive(Resource, Debug, Default)]
@@ -48,6 +66,7 @@ impl Plugin for CombatPlugin {
                     .run_if(not(resource_exists::<Dialogue>)),
                 strike,
                 draw_tracers,
+                clear_corpses,
             )
                 .in_set(InWorld),
         );
@@ -75,7 +94,7 @@ fn shoot(
     species: Res<Species>,
     mut inventory: ResMut<Inventory>,
     mut vitals: ResMut<Vitals>,
-    mut aliens: Query<(Entity, &mut Alien, &Transform)>,
+    mut aliens: Query<(Entity, &mut Alien, &Transform, &mut Gait), Without<Dead>>,
     mut politics: Option<ResMut<Politics>>,
     mut out: Outcome,
     mut cooldown: Local<f32>,
@@ -120,7 +139,7 @@ fn shoot(
     let dir = camera.forward().as_vec3();
     let list: Vec<(Entity, Sphere)> = aliens
         .iter()
-        .map(|(e, a, t)| {
+        .map(|(e, a, t, _)| {
             let h = species.0[a.species].1.height;
             let centre = t.translation + Vec3::Y * h * 0.5;
             (
@@ -153,15 +172,18 @@ fn shoot(
         return;
     };
     let entity = list[index].0;
-    let Ok((_, mut alien, _)) = aliens.get_mut(entity) else {
+    let Ok((_, mut alien, _, mut gait)) = aliens.get_mut(entity) else {
         return;
     };
     alien.health -= damage(energy);
     if alien.health > 0.0 {
+        gait.action = Action::Hit(0.0);
         return;
     }
     let faction = alien.species;
-    commands.entity(entity).despawn();
+    gait.action = Action::Die(0.0);
+    gait.stride = 0.0;
+    commands.entity(entity).insert(Dead(CORPSE));
     if let Some(politics) = politics.as_mut() {
         killed(&mut politics.0, faction, jobs, news);
     }
@@ -201,7 +223,7 @@ fn strike(
     time: Res<Time>,
     politics: Option<Res<Politics>>,
     player: Single<&Player>,
-    aliens: Query<(&Alien, &Transform)>,
+    aliens: Query<(&Alien, &Transform), Without<Dead>>,
     mut vitals: ResMut<Vitals>,
 ) {
     let Some(politics) = politics else { return };

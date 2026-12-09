@@ -11,6 +11,7 @@ use universe_render::{InWorld, WorldLoad};
 use universe_render::{Quality, WorldCamera, WorldGen};
 
 use crate::audio::Sfx;
+use crate::combat::Dead;
 use crate::dialogue::{Dialogue, Politics};
 use crate::keymap::{Action, Keymap};
 use crate::models::{Gait, animate, spawn_model};
@@ -207,7 +208,7 @@ fn wander(
     world: Res<WorldGen>,
     politics: Option<Res<Politics>>,
     player: Single<&Player>,
-    mut aliens: Query<(&mut Alien, &mut Transform, &mut Gait)>,
+    mut aliens: Query<(&mut Alien, &mut Transform, &mut Gait), Without<Dead>>,
 ) {
     let dt = time.delta_secs().min(0.1);
     let me = Vec2::new(player.body.pos[0] as f32, player.body.pos[2] as f32);
@@ -290,7 +291,7 @@ fn talk(
     species: Res<Species>,
     camera: Single<&Transform, (With<WorldCamera>, Without<Alien>)>,
     player: Single<&Player>,
-    mut aliens: Query<(&mut Alien, &Transform)>,
+    mut aliens: Query<(&mut Alien, &Transform), Without<Dead>>,
     mut lexicon: ResMut<Lexicon>,
     mut speech: Single<(&mut Text, &mut Speech)>,
 ) {

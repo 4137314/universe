@@ -1,24 +1,62 @@
 //! Spawning and animating box models from `universe_procgen::creature`.
 
 use bevy::prelude::*;
-use universe_procgen::creature::{Model, Motion};
+use universe_procgen::anim::{Action, AnimState, HIT_TIME, pose};
+use universe_procgen::creature::Model;
 
-/// One animated box of a model.
+/// One animated box of a model: its index in the model's parts.
 #[derive(Component, Debug, Clone, Copy)]
-pub struct Animated {
-    /// Rest centre relative to the model root.
-    rest: Vec3,
-    half_height: f32,
-    motion: Motion,
-}
+pub struct Animated(usize);
+
+/// The model a root animates, and its animation state (see
+/// `universe_procgen::anim`: the same pose function the glTF export samples).
+#[derive(Component, Debug, Clone)]
+pub struct Rig(pub Model);
 
 /// Walk-cycle state of a model root.
-#[derive(Component, Debug, Default)]
+#[derive(Component, Debug)]
 pub struct Gait {
     /// Advances with distance walked, in cycles.
     pub phase: f32,
     /// 0 when standing, 1 at full stride.
     pub stride: f32,
+    /// Seconds alive (breathing).
+    pub time: f32,
+    pub action: Action,
+}
+
+impl Default for Gait {
+    fn default() -> Self {
+        Self {
+            phase: 0.0,
+            stride: 0.0,
+            time: 0.0,
+            action: Action::Move,
+        }
+    }
+}
+
+impl Gait {
+    #[must_use]
+    pub fn state(&self) -> AnimState {
+        AnimState {
+            phase: self.phase,
+            stride: self.stride,
+            time: self.time,
+            action: self.action,
+        }
+    }
+
+    /// Advances clocks; a finished flinch returns to moving.
+    pub fn tick(&mut self, dt: f32) {
+        self.time += dt;
+        self.action = match self.action {
+            Action::Hit(t) if t + dt >= HIT_TIME => Action::Move,
+            Action::Hit(t) => Action::Hit(t + dt),
+            Action::Die(t) => Action::Die(t + dt),
+            Action::Move => Action::Move,
+        };
+    }
 }
 
 /// Spawns a model's parts as children of `root`.
@@ -29,8 +67,10 @@ pub fn spawn_model(
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
 ) {
-    commands.entity(root).insert(Gait::default());
-    for p in &model.parts {
+    commands
+        .entity(root)
+        .insert((Gait::default(), Rig(model.clone())));
+    for (i, p) in model.parts.iter().enumerate() {
         let [r, g, b] = p.color;
         let color = Color::srgb_u8(r, g, b);
         let material = materials.add(StandardMaterial {
@@ -40,45 +80,56 @@ pub fn spawn_model(
             metallic: 0.3,
             ..default()
         });
-        let rest = Vec3::from_array(p.offset);
         let child = commands
             .spawn((
                 Mesh3d(meshes.add(Cuboid::from_size(Vec3::from_array(p.size)))),
                 MeshMaterial3d(material),
-                Transform::from_translation(rest),
-                Animated {
-                    rest,
-                    half_height: p.size[1] / 2.0,
-                    motion: p.motion,
-                },
+                Transform::from_translation(Vec3::from_array(p.offset)),
+                Animated(i),
             ))
             .id();
         commands.entity(root).add_child(child);
     }
 }
 
-/// Swings limbs around their top edge and bobs heads, by each root's gait.
-pub fn animate(roots: Query<(&Gait, &Children)>, mut parts: Query<(&Animated, &mut Transform)>) {
-    for (gait, children) in &roots {
-        let t = gait.phase * std::f32::consts::TAU;
+/// Poses every part from its root's gait.
+pub fn animate(
+    time: Res<Time>,
+    mut roots: Query<(&mut Gait, &Rig, &Children)>,
+    mut parts: Query<(&Animated, &mut Transform)>,
+) {
+    let dt = time.delta_secs();
+    for (mut gait, rig, children) in &mut roots {
+        gait.tick(dt);
+        let (root, joints) = pose(&rig.0, &gait.state());
+        let root_rotation = Quat::from_array(root.rotation);
         for child in children {
-            let Ok((a, mut transform)) = parts.get_mut(*child) else {
+            let Ok((part, mut transform)) = parts.get_mut(*child) else {
                 continue;
             };
-            match a.motion {
-                Motion::Rigid => {}
-                Motion::Swing { phase } => {
-                    let angle = (t + phase * std::f32::consts::TAU).sin() * 0.7 * gait.stride;
-                    let rotation = Quat::from_rotation_x(angle);
-                    let top = a.rest + Vec3::Y * a.half_height;
-                    transform.rotation = rotation;
-                    transform.translation = top - rotation * Vec3::Y * a.half_height;
-                }
-                Motion::Bob => {
-                    transform.translation =
-                        a.rest + Vec3::Y * (2.0 * t).sin().abs() * 0.04 * gait.stride;
-                }
-            }
+            let j = joints[part.0];
+            transform.rotation = root_rotation * Quat::from_array(j.rotation);
+            transform.translation = Vec3::from_array(root.apply(j.translation));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn flinches_end_and_deaths_keep_counting() {
+        let mut g = Gait {
+            action: Action::Hit(0.0),
+            ..Gait::default()
+        };
+        g.tick(HIT_TIME * 0.5);
+        assert!(matches!(g.action, Action::Hit(_)));
+        g.tick(HIT_TIME);
+        assert_eq!(g.action, Action::Move);
+        g.action = Action::Die(0.0);
+        g.tick(5.0);
+        assert_eq!(g.action, Action::Die(5.0));
     }
 }
