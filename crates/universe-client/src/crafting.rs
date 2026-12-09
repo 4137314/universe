@@ -4,9 +4,11 @@
 //! items carried, and every recipe with whether it can be made here: a
 //! recipe needs its station within [`STATION_REACH`] voxels. `j`/`k` move,
 //! `Enter` crafts, `h`/`l` pick a carried resource and `x` dumps it (a full
-//! suit must never leave you stuck), `Tab`/`Esc` close.
+//! suit must never leave you stuck), `n` switches to the knowledge map,
+//! `Tab`/`Esc` close. Only recipes the survivor knows are listed.
 
-use universe_procgen::craft::Station;
+use universe_procgen::craft::{Recipe, Station};
+use universe_procgen::knowledge::{Graph, Mind};
 use universe_procgen::voxel::Voxel;
 
 /// How close a station must be to use it, in voxels.
@@ -37,6 +39,21 @@ pub fn stations_near(centre: [i32; 3], voxel: impl Fn(i32, i32, i32) -> Voxel) -
     found
 }
 
+/// Indices into `all` of the recipes `mind` knows how to make, in order.
+#[must_use]
+pub fn visible(all: &[Recipe], mind: &Mind) -> Vec<usize> {
+    let graph = Graph::embedded();
+    (0..all.len())
+        .filter(|&i| mind.can_craft(graph, &all[i].output.id()))
+        .collect()
+}
+
+/// A cursor kept inside a list of `len` rows (0 when empty).
+#[must_use]
+pub fn clamp(cursor: usize, len: usize) -> usize {
+    cursor.min(len.saturating_sub(1))
+}
+
 pub use screen::{CraftingOpen, CraftingPlugin};
 
 /// The screen in the ECS.
@@ -48,21 +65,36 @@ mod screen {
     use bevy::prelude::*;
     use bevy::window::{CursorGrabMode, CursorOptions};
     use universe_procgen::craft::{Recipe, recipes};
+    use universe_procgen::knowledge::{ActionKind, Graph, RowState, rows};
     use universe_procgen::matter::Resource as Element;
     use universe_render::{InWorld, WorldGen};
 
-    use super::stations_near;
+    use super::{clamp, stations_near, visible};
+    use crate::dialogue::News;
     use crate::inventory::Inventory;
+    use crate::knowledge::{Memory, learn};
     use crate::player::Player;
     use crate::settings_ui::ConsoleOpen;
 
     /// Present while the screen is open; holds the cursor row.
     #[derive(Resource, Debug, Default)]
     pub struct CraftingOpen {
+        /// Row among the visible recipes.
         cursor: usize,
+        pane: Pane,
+        /// Row of the knowledge map.
+        node: usize,
         /// Selected carried resource (index among those with mass).
         dump: usize,
         message: String,
+    }
+
+    /// What the screen shows below the cargo.
+    #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+    enum Pane {
+        #[default]
+        Crafting,
+        Knowledge,
     }
 
     /// The resources carried, in display order.
@@ -145,25 +177,39 @@ mod screen {
         world: Res<WorldGen>,
         player: Single<&Player>,
         mut inventory: ResMut<Inventory>,
+        (mut memory, mut news): (ResMut<Memory>, ResMut<News>),
     ) {
         let Some(mut open) = open else {
             events.clear();
             return;
         };
         let all = recipes();
+        let graph = Graph::embedded();
         for ev in events.read() {
             if ev.state != ButtonState::Pressed {
                 continue;
             }
+            let shown = visible(&all, &memory.0);
+            let nodes = rows(graph, &memory.0);
+            let len = match open.pane {
+                Pane::Crafting => shown.len(),
+                Pane::Knowledge => nodes.len(),
+            };
+            let row = match open.pane {
+                Pane::Crafting => &mut open.cursor,
+                Pane::Knowledge => &mut open.node,
+            };
             match &ev.logical_key {
-                Key::Character(c) if c.as_str() == "j" => {
-                    open.cursor = (open.cursor + 1).min(all.len() - 1);
+                Key::Character(c) if c.as_str() == "j" => *row = clamp(*row + 1, len),
+                Key::ArrowDown => *row = clamp(*row + 1, len),
+                Key::Character(c) if c.as_str() == "k" => *row = row.saturating_sub(1),
+                Key::ArrowUp => *row = row.saturating_sub(1),
+                Key::Character(c) if c.as_str() == "n" => {
+                    open.pane = match open.pane {
+                        Pane::Crafting => Pane::Knowledge,
+                        Pane::Knowledge => Pane::Crafting,
+                    };
                 }
-                Key::ArrowDown => open.cursor = (open.cursor + 1).min(all.len() - 1),
-                Key::Character(c) if c.as_str() == "k" => {
-                    open.cursor = open.cursor.saturating_sub(1);
-                }
-                Key::ArrowUp => open.cursor = open.cursor.saturating_sub(1),
                 Key::Character(c) if c.as_str() == "l" => open.dump += 1,
                 Key::ArrowRight => open.dump += 1,
                 Key::Character(c) if c.as_str() == "h" => {
@@ -177,12 +223,29 @@ mod screen {
                         open.message = format!("dumped {kg:.2} kg of {}", r.name());
                     }
                 }
+                Key::Enter if open.pane == Pane::Knowledge => {
+                    if let Some(n) = nodes
+                        .get(clamp(open.node, len))
+                        .and_then(|r| graph.get(&r.id))
+                    {
+                        open.message = format!("{}: {}", n.title, n.summary);
+                    }
+                }
                 Key::Enter => {
-                    let recipe = &all[open.cursor];
+                    let Some(&i) = shown.get(clamp(open.cursor, len)) else {
+                        continue;
+                    };
+                    let recipe = &all[i];
                     let here = stations_here(&world, &player);
                     open.message = match inventory.cargo.craft(recipe, &here) {
                         Ok(()) => {
                             inventory.refresh_hotbar();
+                            learn(
+                                &mut memory,
+                                &mut news,
+                                ActionKind::Craft,
+                                &recipe.output.id(),
+                            );
                             format!("made {}", recipe.output.name())
                         }
                         Err(e) => format!("{}: {e}", recipe.output.name()),
@@ -204,7 +267,11 @@ mod screen {
         world: Res<WorldGen>,
         player: Single<&Player>,
         politics: Option<Res<crate::dialogue::Politics>>,
-        (jobs, owned): (Res<crate::dialogue::Jobs>, Res<crate::ships::Possessions>),
+        (jobs, owned, memory): (
+            Res<crate::dialogue::Jobs>,
+            Res<crate::ships::Possessions>,
+            Res<Memory>,
+        ),
         mut panel: Query<&mut Text, With<Panel>>,
     ) {
         let (Some(open), Ok(mut text)) = (open, panel.single_mut()) else {
@@ -284,10 +351,41 @@ mod screen {
                 );
             }
         }
+        if open.pane == Pane::Knowledge {
+            knowledge(&mut out, &memory, open.node);
+            let _ = write!(
+                out,
+                "\n{}\nj/k move   enter read   n recipes   tab close",
+                open.message
+            );
+            text.0 = out;
+            return;
+        }
+        recipe_list(&mut out, &memory, cargo, &here, open.cursor);
+        let _ = write!(
+            out,
+            "\n{}\nj/k move   enter craft   h/l pick cargo   x dump it   n knowledge   tab close",
+            open.message
+        );
+        text.0 = out;
+    }
+
+    /// The recipes the survivor knows, marking those makeable here.
+    fn recipe_list(
+        out: &mut String,
+        memory: &Memory,
+        cargo: &universe_procgen::craft::Cargo,
+        here: &[universe_procgen::craft::Station],
+        cursor: usize,
+    ) {
         out.push_str("\nRECIPES                         station      needs (kg)\n");
-        for (i, r) in recipes().iter().enumerate() {
-            let mark = if i == open.cursor { ">" } else { " " };
-            let state = match cargo.check(r, &here) {
+        let all = recipes();
+        let shown = visible(&all, &memory.0);
+        let cursor = clamp(cursor, shown.len());
+        for (row, &i) in shown.iter().enumerate() {
+            let r = &all[i];
+            let mark = if row == cursor { ">" } else { " " };
+            let state = match cargo.check(r, here) {
                 Ok(()) => "READY ".to_owned(),
                 Err(_) => "      ".to_owned(),
             };
@@ -299,12 +397,26 @@ mod screen {
                 bill(r)
             );
         }
-        let _ = write!(
-            out,
-            "\n{}\nj/k move   enter craft   h/l pick cargo   x dump it   tab close",
-            open.message
-        );
-        text.0 = out;
+    }
+
+    /// The knowledge map as text, grouped by domain.
+    fn knowledge(out: &mut String, memory: &Memory, cursor: usize) {
+        let all = rows(Graph::embedded(), &memory.0);
+        let cursor = clamp(cursor, all.len());
+        out.push_str("\nKNOWLEDGE\n");
+        let mut domain = "";
+        for (i, r) in all.iter().enumerate() {
+            if r.domain != domain {
+                domain = &r.domain;
+                let _ = writeln!(out, "  {}", domain.to_uppercase());
+            }
+            let mark = if i == cursor { ">" } else { " " };
+            let _ = match r.state {
+                RowState::Known => writeln!(out, "{mark}   ■ {}", r.title),
+                RowState::Noted { xp, of } => writeln!(out, "{mark}   ▪ {}  {xp}/{of}", r.title),
+                RowState::Frontier => writeln!(out, "{mark}   □ {}", r.title),
+            };
+        }
     }
 
     fn bill(r: &Recipe) -> String {
@@ -319,6 +431,26 @@ mod screen {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use universe_core::Seed;
+    use universe_procgen::craft::recipes;
+    use universe_procgen::knowledge::{Graph, Mind};
+
+    #[test]
+    fn starts_see_only_known_recipes() {
+        let all = recipes();
+        let index = |id: &str| all.iter().position(|r| r.output.id() == id).unwrap();
+        let start = visible(&all, &Mind::starting(Graph::embedded(), Seed(1)));
+        assert!(start.contains(&index("flask")));
+        assert!(!start.contains(&index("tool:pickaxe")));
+        assert_eq!(visible(&all, &Mind::legacy()).len(), all.len());
+    }
+
+    #[test]
+    fn cursor_is_clamped_to_visible() {
+        assert_eq!(clamp(5, 3), 2);
+        assert_eq!(clamp(4, 0), 0);
+        assert_eq!(clamp(1, 3), 1);
+    }
 
     #[test]
     fn nearby_stations_are_found() {

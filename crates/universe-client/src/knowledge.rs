@@ -2,11 +2,28 @@
 
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
-use universe_procgen::knowledge::Mind;
+use universe_procgen::knowledge::{ActionKind, Graph, Mind};
+
+use crate::dialogue::News;
 
 /// What this survivor knows; legacy (everything) unless a fresh world says otherwise.
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
 pub struct Memory(pub Mind);
+
+/// Doing something; every node it completes is announced.
+pub fn learn(memory: &mut Memory, news: &mut News, kind: ActionKind, what: &str) {
+    let graph = Graph::embedded();
+    let titles: Vec<&str> = memory
+        .0
+        .act(graph, kind, what)
+        .iter()
+        .filter_map(|id| graph.get(id))
+        .map(|n| n.title.as_str())
+        .collect();
+    if !titles.is_empty() {
+        news.post(&[format!("Remembered: {}", titles.join(", "))]);
+    }
+}
 
 /// The helmet's HUD hardware.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

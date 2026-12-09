@@ -115,7 +115,12 @@ fn mine_and_place(
     mut inventory: ResMut<Inventory>,
     mut digging: ResMut<Digging>,
     mut sfx: ResMut<Sfx>,
-    (mut outbox, mut shots): (ResMut<crate::network::Outbox>, ResMut<OneShots>),
+    (mut outbox, mut shots, mut memory, mut news): (
+        ResMut<crate::network::Outbox>,
+        ResMut<OneShots>,
+        ResMut<crate::knowledge::Memory>,
+        ResMut<crate::dialogue::News>,
+    ),
     mut was_locked: Local<bool>,
 ) {
     digging.status_left = (digging.status_left - time.delta_secs()).max(0.0);
@@ -174,6 +179,14 @@ fn mine_and_place(
                 }
             };
             digging.say(line);
+            if let Some(m) = material(voxel) {
+                crate::knowledge::learn(
+                    &mut memory,
+                    &mut news,
+                    universe_procgen::knowledge::ActionKind::Dig,
+                    m.name,
+                );
+            }
             world.set(hit.cell, Voxel::AIR, &mut dirty);
             outbox.0.push(GameMessage::Edit {
                 cell: hit.cell,
