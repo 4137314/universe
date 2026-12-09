@@ -23,33 +23,37 @@ class Body:
     hands: dict = field(default_factory=dict)
     # bone -> Quaternion about armature axes, for everything else
     local: dict = field(default_factory=dict)
+    # Turn of the whole body (flips, rolls): rotates the legs' default
+    # ankle, foot and knee directions with it.
+    turn: Quaternion = field(default_factory=Quaternion)
 
 
 FORWARD = Vector((0, 1, 0))
 
 
-def leg(rig, to_pelvis, side, heel=None, tip=None, droop=0.0) -> dict:
+def leg(rig, to_pelvis, side, heel=None, tip=None, droop=0.0, turn=None) -> dict:
     """Thigh to toe for a heel target: a digitigrade ankle along `tip`,
     two-bone IK above it, foot and toe pitched down by `droop`."""
+    turn = Quaternion() if turn is None else turn
     rest_heel = rig.tail(f"ankle_{side}")
     heel = rest_heel if heel is None else heel
     if tip is None:
-        tip = rest_heel - rig.head(f"ankle_{side}")
+        tip = turn @ (rest_heel - rig.head(f"ankle_{side}"))
     tip = tip.normalized()
     ankle_len = rig.length[f"ankle_{side}"]
     hip = to_pelvis @ rig.head(f"thigh_{side}")
     knee, top = kit.two_bone_ik(hip, heel - tip * ankle_len, rig.length[f"thigh_{side}"],
-                                rig.length[f"shin_{side}"], hip + Vector((0, 1, -0.4)))
+                                rig.length[f"shin_{side}"], hip + turn @ Vector((0, 1, -0.4)))
     out = {
         f"thigh_{side}": rig.aim(f"thigh_{side}", knee - hip, hip),
         f"shin_{side}": rig.aim(f"shin_{side}", top - knee, knee),
         f"ankle_{side}": rig.aim(f"ankle_{side}", tip, top),
     }
     at = top + tip * ankle_len
-    fdir = kit.about((1, 0, 0), droop) @ (rig.tail(f"foot_{side}") - rig.head(f"foot_{side}"))
+    fdir = turn @ kit.about((1, 0, 0), droop) @ (rig.tail(f"foot_{side}") - rig.head(f"foot_{side}"))
     out[f"foot_{side}"] = rig.aim(f"foot_{side}", fdir, at)
     toe_at = at + fdir.normalized() * rig.length[f"foot_{side}"]
-    out[f"toe_{side}"] = rig.aim(f"toe_{side}", kit.about((1, 0, 0), droop * 0.5) @ FORWARD, toe_at)
+    out[f"toe_{side}"] = rig.aim(f"toe_{side}", turn @ kit.about((1, 0, 0), droop * 0.5) @ FORWARD, toe_at)
     return out
 
 
@@ -63,7 +67,7 @@ def solve(rig, body: Body) -> dict:
     to_pelvis = m @ rest_p.inverted()
     for side in ("l", "r"):
         heel, tip, droop = body.feet.get(side, (None, None, 0.0))
-        world.update(leg(rig, to_pelvis, side, heel, tip, droop))
+        world.update(leg(rig, to_pelvis, side, heel, tip, droop, body.turn))
     if body.hands:
         posed = rig.posed(world, local)
         for side, (wrist, pole) in body.hands.items():
@@ -81,6 +85,32 @@ def solve(rig, body: Body) -> dict:
 def pelvis(pitch=0.0, yaw=0.0, roll=0.0) -> Quaternion:
     """Pelvis rotation; positive pitch leans forward (toward +Y)."""
     return kit.about((0, 0, 1), yaw) @ kit.about((1, 0, 0), -pitch) @ kit.about((0, 1, 0), roll)
+
+
+def lowest(rig, body: Body) -> float:
+    """Height of the lowest bone joint of `body` (the root aside), m."""
+    basis = solve(rig, body)
+    posed = {}
+    for name in rig.order:
+        parent = rig.parent[name]
+        rel = rig.rest[name] if parent is None else rig.rest[parent].inverted() @ rig.rest[name]
+        above = Matrix.Identity(4) if parent is None else posed[parent]
+        posed[name] = above @ rel @ basis[name]
+    # The root sits on the floor by definition; it is not flesh.
+    return min(m.translation.z for name, m in posed.items() if name != "root")
+
+
+def on_floor(rig, make, floor: float = 0.02) -> Body:
+    """`make(lift)` (a body raised by `lift` metres) with the smallest lift
+    that keeps every joint above the floor: a roll's shoulders, a fallen
+    body's back. Bodies already clear of it are left where they are."""
+    lift = 0.0
+    for _ in range(3):
+        low = lowest(rig, make(lift))
+        if low >= floor - 1e-4:
+            break
+        lift += floor - low
+    return make(lift)
 
 
 def keyed(rig, name, n, body_at, props=None):

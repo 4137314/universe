@@ -31,7 +31,7 @@ def run(spec_path: str, with_motion: bool = False, factory: bool = True) -> dict
     clear(factory)
     s = specs.load(spec_path)
     rig = skeleton.build(s)
-    problems = checks.bones(rig)
+    problems = checks.bones(rig) + checks.coverage(s)
     mesh = body.build(s, rig)
     materials.apply(s, mesh)
     lods = lod.build(mesh, s.lods)

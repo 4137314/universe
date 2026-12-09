@@ -736,8 +736,7 @@ mod tests {
                 .collect()
         };
         let (animations, nodes) = (names("animations"), names("nodes"));
-        // TODO(forge, plan Task 6): every clip, once the move clips are authored.
-        for clip in Clip::ALL.into_iter().filter(|c| c.stand_in() == *c) {
+        for clip in Clip::ALL {
             assert!(animations.iter().any(|a| a == clip.name()), "clip {clip:?}");
         }
         for bone in BONES {

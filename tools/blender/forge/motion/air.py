@@ -40,12 +40,13 @@ def _fall(rig, u):
 
 
 def _land(rig, t, hard):
+    # The weight comes up a touch past standing and settles: overshoot.
     if hard:
-        drop = curve(t, [(0, 0.0), (0.25, 0.42), (0.6, 0.38), (1, 0.0)])
-        lean = curve(t, [(0, 0.0), (0.25, 0.6), (0.6, 0.5), (1, 0.0)])
+        drop = kit.overshoot(lambda u: curve(u, [(0, 0.0), (0.25, 0.42), (0.6, 0.38), (1, 0.0)]), -0.025, 0.3)(t)
+        lean = kit.overshoot(lambda u: curve(u, [(0, 0.0), (0.25, 0.6), (0.6, 0.5), (1, 0.0)]), -0.06, 0.3)(t)
     else:
-        drop = curve(t, [(0, 0.0), (0.35, 0.13), (1, 0.0)])
-        lean = curve(t, [(0, 0.0), (0.35, 0.18), (1, 0.0)])
+        drop = kit.overshoot(lambda u: curve(u, [(0, 0.0), (0.35, 0.13), (1, 0.0)]), -0.015, 0.35)(t)
+        lean = kit.overshoot(lambda u: curve(u, [(0, 0.0), (0.35, 0.18), (1, 0.0)]), -0.03, 0.35)(t)
     b = Body(pelvis_offset=Vector((0, -0.4 * lean * 0.3, -drop)), pelvis_rot=posture.pelvis(pitch=lean))
     for side in ("l", "r"):
         b.feet[side] = (None, None, 0.0)

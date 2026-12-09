@@ -19,6 +19,53 @@ def smooth(t: float) -> float:
     return t * t * (3 - 2 * t)
 
 
+def ease(kind: str):
+    """An easing curve on [0, 1]: "in", "out", "inout" (cubic) or "back"
+    (pulls back a little before going, the way a throw winds up)."""
+    def clamp(t):
+        return min(max(t, 0.0), 1.0)
+
+    curves = {
+        "in": lambda t: clamp(t) ** 3,
+        "out": lambda t: 1 - (1 - clamp(t)) ** 3,
+        "inout": lambda t: 4 * clamp(t) ** 3 if t < 0.5 else 1 - (-2 * clamp(t) + 2) ** 3 / 2,
+        "back": lambda t: clamp(t) ** 2 * (2.70158 * clamp(t) - 1.70158),
+    }
+    return curves[kind]
+
+
+def anticipate(f, amount: float, span: float = 3 / 30):
+    """`f(t)` with a dip of `amount` against its motion during the first
+    `span` (fraction of the clip): the wind-up before an action."""
+    def g(t):
+        if 0.0 <= t < span:
+            return f(t) - amount * math.sin(math.pi * t / span)
+        return f(t)
+
+    return g
+
+
+def overshoot(f, amount: float, settle: float = 0.25):
+    """`f(t)` that carries past its end by `amount` and settles back over
+    the last `settle` of the clip: weight arriving and stopping."""
+    def g(t):
+        t0 = 1.0 - settle
+        if t0 < t <= 1.0:
+            k = (t - t0) / settle
+            return f(t) + amount * math.sin(math.pi * k) * (1 - k)
+        return f(t)
+
+    return g
+
+
+def arc(start: Vector, end: Vector, lift: float, t: float) -> Vector:
+    """A point travelling from `start` to `end` over a raised arc (a foot
+    stepping, a hand swinging): `lift` metres up at the middle."""
+    t = min(max(t, 0.0), 1.0)
+    k = smooth(t)
+    return start.lerp(end, k) + Vector((0, 0, lift * math.sin(math.pi * t)))
+
+
 def wave(u: float, harmonic: int = 1, phase: float = 0.0) -> float:
     """sin over a cycle position `u` in [0, 1): exactly periodic, so loops close."""
     return math.sin(2 * math.pi * (harmonic * u + phase))

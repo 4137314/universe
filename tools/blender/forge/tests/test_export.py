@@ -15,7 +15,7 @@ from forge import export  # noqa: E402
 
 export.write(out, built)
 data = open(out, "rb").read()
-assert len(data) <= 1_500_000, f"{len(data)} bytes"
+assert len(data) <= 2_500_000, f"{len(data)} bytes"
 magic, version, length = struct.unpack_from("<4sII", data)
 assert magic == b"glTF" and version == 2 and length == len(data)
 jlen, jtype = struct.unpack_from("<I4s", data, 12)

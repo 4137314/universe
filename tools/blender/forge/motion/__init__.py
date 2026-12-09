@@ -1,9 +1,10 @@
 """Motion: one module per clip family, each `build(rig, clip_spec) -> Action`."""
 
-from . import air, combat, kit, locomotion, parkour, work
+from . import acrobatics, air, combat, kit, locomotion, parkour, reactions, weapons, work
 
 FAMILIES = {"locomotion": locomotion, "air": air, "parkour": parkour,
-            "combat": combat, "work": work}
+            "combat": combat, "work": work, "acrobatics": acrobatics,
+            "weapons": weapons, "reactions": reactions}
 
 
 def build_all(spec, armature, only=None) -> list:

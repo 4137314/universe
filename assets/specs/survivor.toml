@@ -69,6 +69,7 @@ family = "parkour"
 [[clip]]
 name = "slide"
 family = "parkour"
+params = { skid = true }
 [[clip]]
 name = "vault"
 family = "parkour"
@@ -91,6 +92,7 @@ family = "combat"
 [[clip]]
 name = "die"
 family = "combat"
+params = { down = true }
 [[clip]]
 name = "interact"
 family = "work"
@@ -102,3 +104,73 @@ loop = true
 name = "craft"
 family = "work"
 loop = true
+[[clip]]
+name = "roll"
+family = "acrobatics"
+[[clip]]
+name = "dodge_left"
+family = "acrobatics"
+[[clip]]
+name = "dodge_right"
+family = "acrobatics"
+[[clip]]
+name = "dodge_back"
+family = "acrobatics"
+[[clip]]
+name = "flip_front"
+family = "acrobatics"
+params = { air = true }
+[[clip]]
+name = "flip_back"
+family = "acrobatics"
+params = { air = true }
+[[clip]]
+name = "flip_left"
+family = "acrobatics"
+params = { air = true }
+[[clip]]
+name = "flip_right"
+family = "acrobatics"
+params = { air = true }
+[[clip]]
+name = "land_roll"
+family = "acrobatics"
+[[clip]]
+name = "melee_1"
+family = "combat"
+[[clip]]
+name = "melee_2"
+family = "combat"
+[[clip]]
+name = "melee_3"
+family = "combat"
+[[clip]]
+name = "heavy_charge"
+family = "combat"
+loop = true
+[[clip]]
+name = "heavy_release"
+family = "combat"
+[[clip]]
+name = "reload"
+family = "weapons"
+[[clip]]
+name = "holster"
+family = "weapons"
+[[clip]]
+name = "draw"
+family = "weapons"
+[[clip]]
+name = "stagger"
+family = "reactions"
+[[clip]]
+name = "knockdown"
+family = "reactions"
+params = { down = true }
+[[clip]]
+name = "get_up"
+family = "reactions"
+[[clip]]
+name = "die_back"
+family = "reactions"
+params = { down = true }

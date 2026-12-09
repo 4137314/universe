@@ -55,12 +55,12 @@ def _slide(rig, t):
     b = Body(pelvis_offset=Vector((0, 0, -drop)), pelvis_rot=posture.pelvis(pitch=lean))
     lead = curve(t, [(0, posture.heel(rig, "l")), (0.15, Vector((0.1, 0.75, 0.04))),
                      (0.8, Vector((0.1, 0.75, 0.04))), (1, posture.heel(rig, "l"))])
-    fold = curve(t, [(0, posture.heel(rig, "r")), (0.15, Vector((-0.14, -0.05, 0.02))),
-                     (0.8, Vector((-0.14, -0.05, 0.02))), (1, posture.heel(rig, "r"))])
+    fold = curve(t, [(0, posture.heel(rig, "r")), (0.15, Vector((-0.14, -0.05, 0.08))),
+                     (0.8, Vector((-0.14, -0.05, 0.08))), (1, posture.heel(rig, "r"))])
     b.feet["l"] = (lead, Vector((0, 1, -0.4)), 0.2)
     b.feet["r"] = (fold, Vector((0, -0.6, -1)), -0.2)
     rest = posture.wrist(rig, "l")
-    ground = Vector((0.35, -0.25, 0.05))
+    ground = Vector((0.35, -0.25, 0.13))
     at = curve(t, [(0, rest), (0.2, ground), (0.8, ground), (1, rest)])
     b.hands["l"] = (at, at + Vector((0.6, 0, 0.3)))
     posture.arms(b.local, 0.0, curve(t, [(0, 0.0), (0.2, 0.7), (1, 0.0)]), abduct=0.3, elbow=0.6)
@@ -73,7 +73,9 @@ def _vault(rig, t):
     rise = curve(t, [(0, 0.0), (0.45, 0.35), (1, 0.0)])
     b = Body(pelvis_offset=Vector((0, 0, rise)),
              pelvis_rot=posture.pelvis(pitch=0.3 * rise / 0.35, roll=curve(t, [(0, 0.0), (0.45, 0.35), (1, 0.0)])))
-    hand = Vector((0.15, curve(t, [(0, 0.45), (0.1, 0.4), (0.7, -0.3), (1, -0.3)]), 0.95))
+    # The hand reaches down onto the obstacle on an arc, pushes, lifts away.
+    reach = curve(t, [(0, 0.45), (0.1, 0.4), (0.7, -0.3), (1, -0.3)])
+    hand = kit.arc(Vector((0.15, 0.45, 1.05)), Vector((0.15, -0.3, 1.05)), -0.1, (0.45 - reach) / 0.75)
     b.hands["l"] = (hand, hand + Vector((0.5, -0.2, 0.3)))
     for side, sx in (("l", 1), ("r", -1)):
         side_kick = curve(t, [(0, 0.0), (0.45, -0.3), (1, 0.0)])
@@ -82,6 +84,11 @@ def _vault(rig, t):
     posture.arms(b.local, 0.0, curve(t, [(0, 0.0), (0.45, 0.8), (1, 0.2)]), abduct=0.5, elbow=0.4)
     posture.look(b.local, spine=0.2, head=-0.3)
     posture.tail(b.local, lift=0.3, yaw=curve(t, [(0, 0.0), (0.45, 0.4), (1, 0.0)]))
+    return b
+
+
+def _raised(b, lift):
+    b.pelvis_offset = b.pelvis_offset + Vector((0, 0, lift))
     return b
 
 
@@ -94,5 +101,5 @@ def build(rig, clip_spec):
         props = {"ledge": list(LEDGE), "rise_m": RISE}
         return posture.keyed(rig, name, n, lambda t: _mantle(rig, t), props)
     if name == "slide":
-        return posture.keyed(rig, name, n, lambda t: _slide(rig, t))
+        return posture.keyed(rig, name, n, lambda t: posture.on_floor(rig, lambda lift: _raised(_slide(rig, t), lift)))
     return posture.keyed(rig, name, n, lambda t: _vault(rig, t))
