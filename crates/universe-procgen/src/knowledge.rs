@@ -3,10 +3,11 @@
 //! The science is fixed data (`assets/knowledge/*.toml`, embedded in the
 //! binary); the seed only decides each survivor's path through it.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::OnceLock;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
+use universe_core::Seed;
 
 /// What doing something teaches: an action and its target.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -191,6 +192,200 @@ fn prerequisites(n: &Node) -> impl Iterator<Item = &str> {
     n.requires.iter().chain(&n.requires_any).map(String::as_str)
 }
 
+/// What one survivor knows: learnt nodes and partial progress ("notes").
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Mind {
+    /// A world from before amnesia: everything is known, even nodes added later.
+    #[serde(default)]
+    pub legacy: bool,
+    #[serde(default)]
+    pub known: BTreeSet<String>,
+    /// Experience towards nodes not yet known.
+    #[serde(default)]
+    pub notes: BTreeMap<String, u32>,
+}
+
+impl Default for Mind {
+    fn default() -> Self {
+        Mind::legacy()
+    }
+}
+
+impl Mind {
+    /// Knows everything.
+    #[must_use]
+    pub fn legacy() -> Mind {
+        Mind {
+            legacy: true,
+            known: BTreeSet::new(),
+            notes: BTreeMap::new(),
+        }
+    }
+
+    /// An amnesiac survivor: survival basics plus two or three seeded memories.
+    #[must_use]
+    pub fn starting(graph: &Graph, seed: Seed) -> Mind {
+        let survival = |id: &str| graph.get(id).is_some_and(|n| n.domain == "survival");
+        let mut known: BTreeSet<String> = graph
+            .nodes()
+            .iter()
+            .filter(|n| survival(&n.id))
+            .map(|n| n.id.clone())
+            .collect();
+        let mut pool: Vec<&str> = graph
+            .nodes()
+            .iter()
+            .filter(|n| !survival(&n.id) && prerequisites(n).all(survival))
+            .map(|n| n.id.as_str())
+            .collect();
+        let mut rng = seed.derive("memories").rng();
+        let draws = 2 + (rng.next_u64() % 2) as usize;
+        for _ in 0..draws.min(pool.len()) {
+            let i = (rng.next_u64() % pool.len() as u64) as usize;
+            known.insert(pool.remove(i).to_owned());
+        }
+        Mind {
+            legacy: false,
+            known,
+            notes: BTreeMap::new(),
+        }
+    }
+
+    #[must_use]
+    pub fn knows(&self, id: &str) -> bool {
+        self.legacy || self.known.contains(id)
+    }
+
+    /// Whether some known node unlocks the recipe with this `Item::id`.
+    #[must_use]
+    pub fn can_craft(&self, graph: &Graph, recipe_id: &str) -> bool {
+        self.legacy
+            || graph
+                .nodes()
+                .iter()
+                .any(|n| self.knows(&n.id) && n.unlocks.recipes.iter().any(|r| r == recipe_id))
+    }
+
+    /// Whether every prerequisite of `id` is known.
+    #[must_use]
+    pub fn learnable(&self, graph: &Graph, id: &str) -> bool {
+        graph.get(id).is_some_and(|n| {
+            n.requires.iter().all(|r| self.knows(r))
+                && (n.requires_any.is_empty() || n.requires_any.iter().any(|r| self.knows(r)))
+        })
+    }
+
+    /// Doing something: adds experience and returns the nodes newly learnt.
+    pub fn act(&mut self, graph: &Graph, kind: ActionKind, what: &str) -> Vec<String> {
+        if self.legacy {
+            return Vec::new();
+        }
+        for n in graph.nodes() {
+            if self.known.contains(&n.id) {
+                continue;
+            }
+            let gained: u32 = n
+                .learn_by
+                .iter()
+                .filter(|l| l.action == kind && l.what == what)
+                .map(|l| l.xp)
+                .sum();
+            if gained > 0 {
+                let note = self.notes.entry(n.id.clone()).or_default();
+                *note = (*note + gained).min(n.xp);
+            }
+        }
+        // Completing one node may complete others that were waiting on it.
+        let mut learnt = Vec::new();
+        loop {
+            let ready = graph.nodes().iter().find(|n| {
+                !self.known.contains(&n.id)
+                    && n.xp > 0
+                    && self.notes.get(&n.id).is_some_and(|&x| x >= n.xp)
+                    && self.learnable(graph, &n.id)
+            });
+            let Some(n) = ready else { break };
+            self.notes.remove(&n.id);
+            self.known.insert(n.id.clone());
+            learnt.push(n.id.clone());
+        }
+        learnt
+    }
+}
+
+/// How a node shows in the knowledge screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RowState {
+    Known,
+    Noted {
+        xp: u32,
+        of: u32,
+    },
+    /// Not started, but within reach.
+    Frontier,
+}
+
+/// One line of the knowledge screen.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Row {
+    pub id: String,
+    pub domain: String,
+    pub title: String,
+    pub state: RowState,
+}
+
+/// Domains in screen order.
+pub const DOMAINS: [&str; 8] = [
+    "survival",
+    "materials",
+    "metallurgy",
+    "chemistry",
+    "biology",
+    "electronics",
+    "energy",
+    "optics",
+];
+
+/// The knowledge screen: known, noted and frontier nodes, by domain then tier.
+#[must_use]
+pub fn rows(graph: &Graph, mind: &Mind) -> Vec<Row> {
+    let mut out: Vec<Row> = graph
+        .nodes()
+        .iter()
+        .filter_map(|n| {
+            let state = if mind.knows(&n.id) {
+                RowState::Known
+            } else if let Some(&xp) = mind.notes.get(&n.id) {
+                RowState::Noted { xp, of: n.xp }
+            } else if mind.learnable(graph, &n.id) {
+                RowState::Frontier
+            } else {
+                return None;
+            };
+            Some(Row {
+                id: n.id.clone(),
+                domain: n.domain.clone(),
+                title: n.title.clone(),
+                state,
+            })
+        })
+        .collect();
+    let domain = |d: &str| {
+        DOMAINS
+            .iter()
+            .position(|x| *x == d)
+            .unwrap_or(DOMAINS.len())
+    };
+    out.sort_by(|a, b| {
+        (domain(&a.domain), graph.tier(&a.id), &a.id).cmp(&(
+            domain(&b.domain),
+            graph.tier(&b.id),
+            &b.id,
+        ))
+    });
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -306,5 +501,132 @@ mod tests {
             assert!(!n.summary.is_empty(), "{}", n.id);
             assert!(n.summary.chars().count() <= 280, "{} is too long", n.id);
         }
+    }
+
+    fn g() -> &'static Graph {
+        Graph::embedded()
+    }
+
+    #[test]
+    fn starting_is_deterministic_and_seeded() {
+        assert_eq!(Mind::starting(g(), Seed(7)), Mind::starting(g(), Seed(7)));
+        let mut sets = BTreeSet::new();
+        for s in 0..64 {
+            let m = Mind::starting(g(), Seed(s));
+            assert!(!m.legacy);
+            for basic in ["fire", "shelter", "water_filtering"] {
+                assert!(m.knows(basic), "seed {s} forgot {basic}");
+            }
+            assert!((5..=6).contains(&m.known.len()), "seed {s}: {:?}", m.known);
+            sets.insert(m.known.clone());
+        }
+        assert!(sets.len() >= 2);
+    }
+
+    #[test]
+    fn doing_teaches() {
+        let mut m = knowing(&["fire", "shelter", "water_filtering"]);
+        for (id, kind, what, per) in [
+            ("ore_recognition", ActionKind::Dig, "basalt", 1),
+            ("cultivation", ActionKind::Craft, "flask", 2),
+        ] {
+            assert!(!m.knows(id));
+            let calls = g().get(id).unwrap().xp.div_ceil(per);
+            for i in 1..=calls {
+                let learnt = m.act(g(), kind, what);
+                assert_eq!(learnt.contains(&id.to_owned()), i == calls, "{id} call {i}");
+            }
+            assert!(m.knows(id));
+            assert!(!m.notes.contains_key(id));
+        }
+    }
+
+    fn knowing(ids: &[&str]) -> Mind {
+        Mind {
+            legacy: false,
+            known: ids.iter().map(|&s| s.to_owned()).collect(),
+            notes: BTreeMap::new(),
+        }
+    }
+
+    #[test]
+    fn notes_complete_when_prerequisites_arrive() {
+        let mut m = knowing(&["fire", "shelter"]);
+        for _ in 0..8 {
+            assert!(m.act(g(), ActionKind::Dig, "quartz sand").is_empty());
+        }
+        assert_eq!(m.notes.get("ceramics"), Some(&6), "capped at its xp");
+        let mut last = Vec::new();
+        while !m.knows("woodworking") {
+            last = m.act(g(), ActionKind::Dig, "wood");
+        }
+        assert!(last.contains(&"woodworking".to_owned()));
+        assert!(last.contains(&"ceramics".to_owned()), "{last:?}");
+        assert!(m.knows("ceramics"));
+    }
+
+    #[test]
+    fn every_start_reaches_every_node() {
+        let all: BTreeSet<String> = g().nodes().iter().map(|n| n.id.clone()).collect();
+        for s in 0..64 {
+            let mut m = Mind::starting(g(), Seed(s));
+            loop {
+                let before = (m.known.clone(), m.notes.clone());
+                for n in g().nodes() {
+                    for l in &n.learn_by {
+                        if l.action == ActionKind::Dig || m.can_craft(g(), &l.what) {
+                            m.act(g(), l.action, &l.what);
+                        }
+                    }
+                }
+                if (m.known.clone(), m.notes.clone()) == before {
+                    break;
+                }
+            }
+            assert_eq!(m.known, all, "seed {s} is stuck");
+        }
+    }
+
+    #[test]
+    fn crafting_is_gated() {
+        let mut m = Mind::starting(g(), Seed(1));
+        assert!(!m.can_craft(g(), "tool:pickaxe"));
+        assert!(m.can_craft(g(), "flask"));
+        for id in recipe_ids() {
+            assert!(Mind::legacy().can_craft(g(), &id));
+        }
+        m.known.insert("iron_smelting".into());
+        assert!(m.can_craft(g(), "tool:pickaxe"));
+    }
+
+    #[test]
+    fn legacy_knows_everything_and_learns_nothing() {
+        let mut m = Mind::legacy();
+        assert!(m.knows("lasers") && m.knows("a node from a later version"));
+        assert!(m.act(g(), ActionKind::Dig, "wood").is_empty());
+        assert_eq!(rows(g(), &m).len(), g().nodes().len());
+        assert!(rows(g(), &m).iter().all(|r| r.state == RowState::Known));
+    }
+
+    #[test]
+    fn rows_show_known_noted_and_frontier_only() {
+        let mut m = Mind::starting(g(), Seed(1));
+        let find = |m: &Mind, id: &str| rows(g(), m).into_iter().find(|r| r.id == id);
+        assert!(find(&m, "iron_smelting").is_none());
+        if !m.knows("woodworking") {
+            assert_eq!(find(&m, "woodworking").unwrap().state, RowState::Frontier);
+            m.act(g(), ActionKind::Dig, "leaf litter");
+            assert_eq!(
+                find(&m, "woodworking").unwrap().state,
+                RowState::Noted { xp: 1, of: 6 }
+            );
+        }
+        let r = rows(g(), &m);
+        assert_eq!(r[0].domain, "survival");
+        let order: Vec<usize> = r
+            .iter()
+            .map(|r| DOMAINS.iter().position(|d| *d == r.domain).unwrap())
+            .collect();
+        assert!(order.windows(2).all(|w| w[0] <= w[1]));
     }
 }
