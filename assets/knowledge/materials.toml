@@ -1,0 +1,82 @@
+# Knowledge: Materials and making. Every summary must be true; cite a source per node.
+
+[[node]]
+# source: USDA Forest Products Laboratory, Wood Handbook (2010)
+id = "woodworking"
+domain = "materials"
+title = "Woodworking"
+summary = "Wood is cellulose fibres bound by lignin and is strongest along the grain; dry timber jointed so loads run along the grain makes lasting frames and benches."
+requires = ["shelter"]
+unlocks = { recipes = ["block:18", "block:16"] }
+learn_by = [
+  { action = "dig", what = "wood", xp = 1 },
+  { action = "dig", what = "leaf litter", xp = 1 },
+]
+xp = 6
+
+[[node]]
+# source: Rice, Pottery Analysis, 2nd ed. (2015)
+id = "ceramics"
+domain = "materials"
+title = "Fired clay"
+summary = "Clay heated above about 600 °C loses its bound water for good and sinters into hard ceramic; fired bricks laid in clay mortar make furnace walls that survive smelting heat."
+requires = ["fire", "woodworking"]
+unlocks = { recipes = ["block:19"] }
+learn_by = [
+  { action = "craft", what = "block:18", xp = 2 },
+  { action = "dig", what = "quartz sand", xp = 1 },
+]
+xp = 6
+
+[[node]]
+# source: Encyclopaedia Britannica, "glass"
+id = "glassmaking"
+domain = "materials"
+title = "Glass"
+summary = "Quartz sand (silica) melts at about 1700 °C; a flux such as soda lowers that to around 1000 °C, and the melt cools into amorphous glass."
+requires = ["ceramics"]
+unlocks = { recipes = ["block:7"] }
+learn_by = [
+  { action = "dig", what = "quartz sand", xp = 1 },
+  { action = "craft", what = "block:19", xp = 2 },
+]
+xp = 6
+
+[[node]]
+# source: Taylor, Cement Chemistry, 2nd ed. (1997)
+id = "cement"
+domain = "materials"
+title = "Cement and concrete"
+summary = "Limestone and clay burnt together at about 1450 °C make cement clinker; ground and mixed with water it hydrates into calcium silicate hydrate, which binds sand and gravel into concrete."
+requires = ["ceramics"]
+unlocks = { recipes = ["block:5"] }
+learn_by = [
+  { action = "dig", what = "concrete", xp = 1 },
+  { action = "dig", what = "granite", xp = 1 },
+]
+xp = 5
+
+[[node]]
+# source: Kalpakjian and Schmid, Manufacturing Engineering and Technology, 7th ed. (2014)
+id = "machining"
+domain = "materials"
+title = "Machining"
+summary = "Machine tools cut metal with hardened edges under precise control; a rigid steel frame and an electric drive let a mill hold tolerances of hundredths of a millimetre."
+requires = ["iron_smelting", "electricity"]
+unlocks = { recipes = ["block:20"] }
+learn_by = [
+  { action = "craft", what = "tool:pickaxe", xp = 2 },
+  { action = "dig", what = "aluminium alloy", xp = 1 },
+]
+xp = 8
+
+[[node]]
+# source: Encyclopaedia Britannica, "small arm"
+id = "firearms"
+domain = "materials"
+title = "Firearms"
+summary = "A gun burns propellant in a closed chamber; gas at thousands of atmospheres drives the bullet down a rifled steel barrel, whose grooves spin it so it flies straight."
+requires = ["propellants", "machining"]
+unlocks = { recipes = ["weapon:pistol", "weapon:rifle"] }
+learn_by = [{ action = "craft", what = "ammo", xp = 2 }]
+xp = 6

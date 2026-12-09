@@ -1,0 +1,15 @@
+# Knowledge: Optics. Every summary must be true; cite a source per node.
+
+[[node]]
+# source: Siegman, Lasers (1986)
+id = "lasers"
+domain = "optics"
+title = "Lasers"
+summary = "Excited atoms stimulated by a passing photon emit an identical one; mirrors send the light back and forth through the medium so it builds into an intense, coherent beam."
+requires = ["gas_discharge", "semiconductors"]
+unlocks = { recipes = ["weapon:laser"] }
+learn_by = [
+  { action = "craft", what = "block:8", xp = 2 },
+  { action = "dig", what = "quartz crystal", xp = 1 },
+]
+xp = 6

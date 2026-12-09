@@ -1,0 +1,41 @@
+# Knowledge: Electronics. Every summary must be true; cite a source per node.
+
+[[node]]
+# source: Halliday, Resnick and Walker, Fundamentals of Physics, ch. 26
+id = "electricity"
+domain = "electronics"
+title = "Electricity"
+summary = "Electric current is moving charge. A voltage drives it through conductors such as copper and aluminium, and resistance turns part of it into heat: V = I R (Ohm's law)."
+requires = ["iron_smelting"]
+unlocks = { recipes = [] }
+learn_by = [
+  { action = "dig", what = "aluminium alloy", xp = 2 },
+  { action = "dig", what = "neon tube", xp = 2 },
+  { action = "craft", what = "tool:pickaxe", xp = 1 },
+]
+xp = 8
+
+[[node]]
+# source: Sze and Ng, Physics of Semiconductor Devices, 3rd ed. (2007)
+id = "semiconductors"
+domain = "electronics"
+title = "Semiconductors"
+summary = "Pure silicon doped with traces of phosphorus or boron conducts by electrons or by holes; joining the two makes a p-n junction, the basis of diodes, transistors and solar cells."
+requires = ["electricity", "glassmaking"]
+unlocks = { recipes = [] }
+learn_by = [
+  { action = "dig", what = "quartz crystal", xp = 2 },
+  { action = "craft", what = "block:7", xp = 1 },
+]
+xp = 8
+
+[[node]]
+# source: Halliday, Resnick and Walker, Fundamentals of Physics, ch. 28
+id = "electric_motors"
+domain = "electronics"
+title = "Electric motors"
+summary = "A coil carrying current in a magnetic field feels a force; switching the current as it turns (a commutator) keeps it rotating, turning electrical power into motion."
+requires = ["machining"]
+unlocks = { recipes = ["tool:hammer_drill"] }
+learn_by = [{ action = "craft", what = "block:20", xp = 3 }]
+xp = 6

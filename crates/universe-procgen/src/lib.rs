@@ -13,6 +13,7 @@ pub mod craft;
 pub mod creature;
 pub mod edits;
 pub mod gltf;
+pub mod knowledge;
 pub mod language;
 pub mod matter;
 pub mod mesh;

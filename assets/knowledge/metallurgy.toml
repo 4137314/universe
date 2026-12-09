@@ -1,0 +1,30 @@
+# Knowledge: Metals. Every summary must be true; cite a source per node.
+
+[[node]]
+# source: Klein and Dutrow, Manual of Mineral Science, 23rd ed. (2007)
+id = "ore_recognition"
+domain = "metallurgy"
+title = "Reading rocks"
+summary = "Rocks are mixtures of minerals: dark, heavy basalt carries iron- and magnesium-rich silicates and oxides, pale granite is mostly quartz and feldspar. Colour, density and streak hint at what a rock can yield."
+requires = ["fire"]
+unlocks = { recipes = [] }
+learn_by = [
+  { action = "dig", what = "granite", xp = 1 },
+  { action = "dig", what = "basalt", xp = 1 },
+  { action = "dig", what = "regolith", xp = 1 },
+]
+xp = 6
+
+[[node]]
+# source: Tylecote, A History of Metallurgy, 2nd ed. (1992)
+id = "iron_smelting"
+domain = "metallurgy"
+title = "Smelting iron"
+summary = "Carbon monoxide from burning charcoal reduces iron oxide to metallic iron at about 1200 °C. A bloomery yields spongy iron to hammer; with a little carbon it becomes steel, which hardens when quenched."
+requires = ["ore_recognition", "ceramics"]
+unlocks = { recipes = ["tool:shovel", "tool:pickaxe"] }
+learn_by = [
+  { action = "craft", what = "block:19", xp = 3 },
+  { action = "dig", what = "basalt", xp = 1 },
+]
+xp = 8

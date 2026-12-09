@@ -1,0 +1,15 @@
+# Knowledge: Chemistry. Every summary must be true; cite a source per node.
+
+[[node]]
+# source: Encyclopaedia Britannica, "smokeless powder"
+id = "propellants"
+domain = "chemistry"
+title = "Propellants"
+summary = "Smokeless powder is nitrocellulose: it carries its own oxygen, so it burns fast without air and turns into hot gas. A small charge of impact-sensitive primer sets it off."
+requires = ["fire", "iron_smelting"]
+unlocks = { recipes = ["ammo"] }
+learn_by = [
+  { action = "craft", what = "tool:pickaxe", xp = 2 },
+  { action = "dig", what = "wood", xp = 1 },
+]
+xp = 6
