@@ -180,24 +180,27 @@ mod systems {
     use std::collections::HashMap;
 
     use bevy::prelude::*;
-    use universe_core::Seed;
     use universe_net::protocol::{GameMessage, MATERIALS};
-    use universe_procgen::creature::player_skin;
     use universe_procgen::voxel::Voxel;
-    use universe_render::{DirtyChunks, InWorld, WorldGen};
+    use universe_render::{DirtyChunks, InWorld, WorldCamera, WorldGen};
 
     use super::{EditBudget, MAX_PEERS, STALE, Sent, evict, glide, should_send};
+    use crate::avatar::SURVIVOR_SCALE;
+    use crate::character::{BodyState, Survivor, SurvivorAssets, lod_for, spawn_survivor};
     use crate::dialogue::News;
-    use crate::models::{Gait, spawn_model};
     use crate::network::{Inbox, Network, Outbox};
     use crate::player::{Player, PlayerMove};
     use crate::settings::Settings;
+
+    /// Vertical speed (m/s) above which a remote counts as airborne.
+    const AIRBORNE: f32 = 1.5;
 
     /// Another player's avatar.
     #[derive(Component)]
     struct Remote {
         target: Vec3,
         yaw: f32,
+        pitch: f32,
         silent: f32,
         budget: EditBudget,
     }
@@ -227,7 +230,6 @@ mod systems {
     fn send_pose(
         time: Res<Time>,
         net: Option<Res<Network>>,
-        settings: Res<Settings>,
         player: Single<&Player>,
         mut outbox: ResMut<Outbox>,
         mut last: Local<(Option<Sent>, f32)>,
@@ -253,7 +255,8 @@ mod systems {
             pos: now.pos,
             yaw: now.yaw,
             pitch: now.pitch,
-            skin: settings.skin,
+            // Everyone plays the survivor; the field stays for older peers.
+            skin: 0,
             name: id[id.len().saturating_sub(6)..].to_owned(),
         });
     }
@@ -267,7 +270,7 @@ mod systems {
         mut world: ResMut<WorldGen>,
         mut dirty: ResMut<DirtyChunks>,
         mut news: ResMut<News>,
-        mut assets: (ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>),
+        assets: Res<SurvivorAssets>,
         player: Single<&Player>,
     ) {
         let me = Vec3::new(
@@ -277,12 +280,15 @@ mod systems {
         );
         for (peer, message) in &inbox.0 {
             match message {
-                GameMessage::Pose { pos, yaw, skin, .. } => {
+                GameMessage::Pose {
+                    pos, yaw, pitch, ..
+                } => {
                     let target = Vec3::new(pos[0] as f32, pos[1] as f32, pos[2] as f32);
                     if let Some(mut r) = remotes.0.get(peer).and_then(|&e| avatars.get_mut(e).ok())
                     {
                         r.target = target;
                         r.yaw = *yaw;
+                        r.pitch = *pitch;
                         r.silent = 0.0;
                         continue;
                     }
@@ -305,20 +311,17 @@ mod systems {
                         commands.entity(*entity).despawn();
                         remotes.0.remove(gone);
                     }
-                    let root = commands
-                        .spawn((
-                            Remote {
-                                target,
-                                yaw: *yaw,
-                                silent: 0.0,
-                                budget: EditBudget::default(),
-                            },
-                            Transform::from_translation(target),
-                            Visibility::default(),
-                        ))
-                        .id();
-                    let model = player_skin(Seed(u64::from(*skin)));
-                    spawn_model(&mut commands, root, &model, &mut assets.0, &mut assets.1);
+                    let root = spawn_survivor(&mut commands, &assets, 2);
+                    commands.entity(root).insert((
+                        Remote {
+                            target,
+                            yaw: *yaw,
+                            pitch: *pitch,
+                            silent: 0.0,
+                            budget: EditBudget::default(),
+                        },
+                        Transform::from_translation(target).with_scale(Vec3::splat(SURVIVOR_SCALE)),
+                    ));
                     info!("avatar of {peer} at {target}");
                     remotes.0.insert(peer.clone(), root);
                     news.post(&["a traveller arrived".to_owned()]);
@@ -347,16 +350,18 @@ mod systems {
         }
     }
 
-    /// Glides remote avatars to their latest pose, walks them, and drops the
-    /// silent ones.
+    /// Glides remote avatars to their latest pose, animates them from how
+    /// they move, and drops the silent ones.
     fn move_remotes(
         mut commands: Commands,
         time: Res<Time>,
+        settings: Res<Settings>,
         mut remotes: ResMut<Remotes>,
-        mut avatars: Query<(Entity, &mut Remote, &mut Transform, &mut Gait)>,
+        camera: Single<&Transform, (With<WorldCamera>, Without<Remote>)>,
+        mut avatars: Query<(Entity, &mut Remote, &mut Transform, &mut Survivor)>,
     ) {
         let dt = time.delta_secs();
-        for (entity, mut r, mut transform, mut gait) in &mut avatars {
+        for (entity, mut r, mut transform, mut survivor) in &mut avatars {
             r.silent += dt;
             r.budget.refill(dt);
             if r.silent > STALE {
@@ -367,11 +372,21 @@ mod systems {
             let before = transform.translation;
             transform.translation =
                 Vec3::from_array(glide(before.to_array(), r.target.to_array(), dt));
+            let turned = r.yaw - transform.rotation.to_euler(EulerRot::YXZ).0;
             transform.rotation = Quat::from_rotation_y(r.yaw);
-            let moved = before.xz().distance(transform.translation.xz());
-            gait.phase += moved / universe_procgen::anim::STRIDE_LENGTH;
-            let walking = if moved > 0.001 { 1.0 } else { 0.0 };
-            gait.stride += (walking - gait.stride) * (8.0 * dt).min(1.0);
+            let vel = (transform.translation - before) / dt.max(1e-4);
+            survivor.state = BodyState {
+                speed: vel.xz().length(),
+                grounded: vel.y.abs() < AIRBORNE,
+                fall_speed: -vel.y,
+                ..BodyState::default()
+            };
+            survivor.look_pitch = r.pitch;
+            survivor.yaw_rate = turned / dt.max(1e-4);
+            survivor.lod = lod_for(
+                settings.quality,
+                camera.translation.distance(transform.translation),
+            );
         }
     }
 }

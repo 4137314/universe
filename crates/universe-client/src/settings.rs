@@ -112,8 +112,6 @@ pub struct Settings {
     pub volume: f32,
     /// Show the frame-time overlay at start.
     pub perf: bool,
-    /// Suit skin seed.
-    pub skin: u32,
     /// Rebound controls, `action = "key"` (see `keymap`); unset ones keep defaults.
     pub keys: std::collections::BTreeMap<String, String>,
 }
@@ -132,7 +130,6 @@ impl Default for Settings {
             sensitivity: 1.0,
             volume: 0.7,
             perf: false,
-            skin: 0,
             keys: std::collections::BTreeMap::new(),
         }
     }
@@ -227,6 +224,16 @@ mod tests {
         assert_eq!(parse_at(" -5 , 7 "), Ok([-5, 7]));
         assert!(parse_at("5").is_err());
         assert!(parse_at("a,b").is_err());
+    }
+
+    #[test]
+    fn old_files_with_a_skin_still_load() {
+        let s: Settings = toml::from_str("skin = 3\nfov = 80.0").unwrap();
+        assert!((s.fov - 80.0).abs() < f32::EPSILON);
+        assert!(
+            !toml::to_string(&s).unwrap().contains("skin"),
+            "everyone plays the survivor"
+        );
     }
 
     #[test]

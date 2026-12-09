@@ -10,7 +10,7 @@ use clap::{Parser, Subcommand};
 use universe_core::Seed;
 use universe_procgen::anim::clips;
 use universe_procgen::city::WorldParams;
-use universe_procgen::creature::{alien, player_skin};
+use universe_procgen::creature::alien;
 use universe_procgen::gltf::{content_id, mesh_glb, model_glb};
 use universe_procgen::mesh::{MeshData, mesh_chunk};
 use universe_procgen::palette::Palette;
@@ -32,8 +32,9 @@ struct Cli {
 enum What {
     /// An alien species, with idle, walk, hit, die and attack clips.
     Creature { seed: u64 },
-    /// The player's suit for a skin seed, with its clips.
-    Player { skin: u32 },
+    /// The survivor everyone plays (built by `tools/blender/forge`), as
+    /// embedded in the game.
+    Survivor,
     /// One 32³ terrain chunk of a planet (cubes, or `--smooth` ground).
     #[command(allow_negative_numbers = true)]
     Chunk {
@@ -64,10 +65,7 @@ fn main() -> std::process::ExitCode {
             let model = alien(Seed(seed)).1;
             model_glb(&format!("species-{seed:x}"), &model, &clips(&model))
         }
-        What::Player { skin } => {
-            let model = player_skin(Seed(u64::from(skin)));
-            model_glb(&format!("player-{skin}"), &model, &clips(&model))
-        }
+        What::Survivor => include_bytes!("../../../assets/models/survivor.glb").to_vec(),
         What::Chunk {
             seed,
             x,

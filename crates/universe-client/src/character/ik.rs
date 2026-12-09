@@ -135,6 +135,14 @@ pub fn ik(
 ) {
     for (root, survivor, Skeleton(bones)) in &survivors {
         let bone = |n: &str| bones.get(n).copied();
+        if survivor.headless {
+            // Clips key scale too, so this is redone after them every frame.
+            for name in ["head", "crest_l", "crest_r"] {
+                if let Some(mut t) = bone(name).and_then(|e| tfs.get_mut(e).ok()) {
+                    t.scale = Vec3::ZERO;
+                }
+            }
+        }
         let body = world_of(root, &tfs, &parents);
         let (right, forward) = (body.rotation * Vec3::X, body.rotation * Vec3::NEG_Z);
 

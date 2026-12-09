@@ -14,7 +14,9 @@ use bevy::world_serialization::{WorldAsset, WorldAssetRoot};
 use bevy::app::AnimationSystems;
 use bevy::transform::TransformSystems;
 
-use super::clips::{ANCHORS, BONES, BodyState, Clip, Layer, OneShot, playback_rate, select};
+use super::clips::{
+    ANCHORS, BONES, BodyState, Clip, Layer, OneShot, fallback, playback_rate, select,
+};
 use super::ik::{Skeleton, ik};
 
 /// Where the survivor lives in the `embedded` asset source.
@@ -56,6 +58,9 @@ pub struct Survivor {
     pub look_pitch: f32,
     /// Turning speed (rad/s, left positive), for leaning into turns.
     pub yaw_rate: f32,
+    /// First person: the head and crests shrink away so the camera, which
+    /// sits in the head, sees the body and not the inside of the skull.
+    pub headless: bool,
     weights: [f32; Clip::ALL.len()],
     /// Shared cycle position of the locomotion clips, so feet stay in step.
     phase: f32,
@@ -77,6 +82,7 @@ impl Survivor {
             lod,
             look_pitch: 0.0,
             yaw_rate: 0.0,
+            headless: false,
             weights,
             phase: 0.0,
             player: None,
@@ -89,6 +95,11 @@ impl Survivor {
         self.layer.play(shot, assets.duration(shot.clip()));
     }
 }
+
+/// One-shots the local player triggered this frame (shots, blows,
+/// landings, edits); the avatar plays them.
+#[derive(Resource, Debug, Default)]
+pub struct OneShots(pub Vec<OneShot>);
 
 /// Spawns a survivor (its scene is filled in when the asset is ready).
 pub fn spawn_survivor(commands: &mut Commands, assets: &SurvivorAssets, lod: usize) -> Entity {
@@ -117,19 +128,20 @@ impl Plugin for SurvivorPlugin {
                 include_bytes!("../../../../assets/models/survivor.glb"),
             );
         let server = app.world().resource::<AssetServer>().clone();
-        app.insert_resource(SurvivorAssets {
-            gltf: server.load(PATH),
-            scene: server.load(GltfAssetLabel::Scene(0).from_asset(PATH)),
-            graph: None,
-            nodes: HashMap::new(),
-            durations: HashMap::new(),
-        })
-        .add_systems(Update, (build_graph, attach, show_lod, drive).chain())
-        .add_systems(
-            PostUpdate,
-            ik.after(AnimationSystems)
-                .before(TransformSystems::Propagate),
-        );
+        app.init_resource::<OneShots>()
+            .insert_resource(SurvivorAssets {
+                gltf: server.load(PATH),
+                scene: server.load(GltfAssetLabel::Scene(0).from_asset(PATH)),
+                graph: None,
+                nodes: HashMap::new(),
+                durations: HashMap::new(),
+            })
+            .add_systems(Update, (build_graph, attach, show_lod, drive).chain())
+            .add_systems(
+                PostUpdate,
+                ik.after(AnimationSystems)
+                    .before(TransformSystems::Propagate),
+            );
     }
 }
 
@@ -213,9 +225,9 @@ fn show_lod(
             let Ok((name, mut vis)) = nodes.get_mut(e) else {
                 continue;
             };
-            if let Some(n) = name.as_str().strip_prefix("survivor_lod") {
+            if let Some(n) = lod_of(name.as_str()) {
                 found = true;
-                *vis = if n == survivor.lod.to_string() {
+                *vis = if n == survivor.lod {
                     Visibility::Inherited
                 } else {
                     Visibility::Hidden
@@ -226,6 +238,14 @@ fn show_lod(
             survivor.shown_lod = Some(survivor.lod);
         }
     }
+}
+
+/// The LOD a node of the survivor's scene is, by name: only the LOD nodes
+/// themselves (`survivor_lod1`), not their mesh primitives
+/// (`survivor_lod1.skin`), which inherit its visibility.
+#[must_use]
+pub fn lod_of(name: &str) -> Option<usize> {
+    name.strip_prefix("survivor_lod")?.parse().ok()
 }
 
 /// Target weights for what the body is doing: a one-shot alone while it
@@ -261,7 +281,7 @@ fn drive(
         let Some(mut player) = survivor.player.and_then(|p| players.get_mut(p).ok()) else {
             continue;
         };
-        let target = targets(&survivor);
+        let target = fallback(targets(&survivor), |c| assets.nodes.contains_key(&c));
         let before = survivor.weights;
         // Moving each weight a fraction k toward a partition keeps the sum at 1.
         for (w, t) in survivor.weights.iter_mut().zip(target) {
@@ -322,6 +342,18 @@ fn drive(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lod_nodes_by_name() {
+        assert_eq!(lod_of("survivor_lod0"), Some(0));
+        assert_eq!(lod_of("survivor_lod2"), Some(2));
+        assert_eq!(
+            lod_of("survivor_lod0.skin"),
+            None,
+            "primitives follow their node"
+        );
+        assert_eq!(lod_of("survivor_rig"), None);
+    }
 
     #[test]
     fn targets_are_a_partition_and_one_shots_take_over() {

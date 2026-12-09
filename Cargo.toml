@@ -52,6 +52,9 @@ bevy = { version = "0.20.1", default-features = false, features = [
   "bevy_gltf",
   "bevy_animation",
   "gltf_animation",
+  # glTF scenes spawn through reflection: every component type must be
+  # registered, and Bevy registers most of them only through this.
+  "reflect_auto_register",
   "ktx2",
   "zstd_rust",
   "hdr",

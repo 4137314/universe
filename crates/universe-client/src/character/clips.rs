@@ -1,8 +1,6 @@
 //! Which survivor clip plays, how locomotion blends, and how fast: pure
 //! decisions, tested without Bevy. `rig.rs` applies them.
 
-use std::collections::HashMap;
-
 /// The clips in `assets/models/survivor.glb` (see `assets/specs/survivor.toml`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Clip {
@@ -108,12 +106,6 @@ impl Clip {
     #[must_use]
     pub fn index(self) -> usize {
         self as usize
-    }
-
-    /// The clip with this glTF name.
-    #[must_use]
-    pub fn from_name(name: &str) -> Option<Clip> {
-        Clip::ALL.into_iter().find(|c| c.name() == name)
     }
 }
 
@@ -242,7 +234,7 @@ pub fn select(state: &BodyState) -> Clip {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum OneShot {
     Fire,
-    Melee,
+    Dig,
     HitFront,
     HitBack,
     LandSoft,
@@ -255,7 +247,7 @@ impl OneShot {
     pub fn clip(self) -> Clip {
         match self {
             OneShot::Fire => Clip::Fire,
-            OneShot::Melee => Clip::Melee,
+            OneShot::Dig => Clip::Dig,
             OneShot::HitFront => Clip::HitFront,
             OneShot::HitBack => Clip::HitBack,
             OneShot::LandSoft => Clip::LandSoft,
@@ -298,10 +290,19 @@ impl Layer {
     }
 }
 
-/// A clip's entry, or idle's if the asset lacks it.
+/// Target weights with every clip the asset lacks (`has` is false) moved
+/// onto idle, so a missing clip shows a standing pose, never a T-pose.
 #[must_use]
-pub fn resolve<T>(lookup: &HashMap<Clip, T>, clip: Clip) -> Option<&T> {
-    lookup.get(&clip).or_else(|| lookup.get(&Clip::Idle))
+pub fn fallback(
+    mut weights: [f32; Clip::ALL.len()],
+    has: impl Fn(Clip) -> bool,
+) -> [f32; Clip::ALL.len()] {
+    for clip in Clip::ALL {
+        if clip != Clip::Idle && !has(clip) {
+            weights[Clip::Idle.index()] += std::mem::take(&mut weights[clip.index()]);
+        }
+    }
+    weights
 }
 
 #[cfg(test)]
@@ -433,10 +434,13 @@ mod tests {
 
     #[test]
     fn missing_clip_falls_back() {
-        let lookup: HashMap<Clip, u32> = [(Clip::Idle, 7), (Clip::Walk, 8)].into();
-        assert_eq!(resolve(&lookup, Clip::Walk), Some(&8));
-        assert_eq!(resolve(&lookup, Clip::Vault), Some(&7));
-        assert_eq!(resolve(&HashMap::<Clip, u32>::new(), Clip::Vault), None);
+        let mut w = [0.0; Clip::ALL.len()];
+        w[Clip::Vault.index()] = 0.7;
+        w[Clip::Walk.index()] = 0.3;
+        let out = fallback(w, |c| c != Clip::Vault);
+        assert!((out[Clip::Idle.index()] - 0.7).abs() < 1e-6);
+        assert!((out[Clip::Walk.index()] - 0.3).abs() < 1e-6);
+        assert!(out[Clip::Vault.index()].abs() < f32::EPSILON);
     }
 
     #[test]

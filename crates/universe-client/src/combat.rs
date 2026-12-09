@@ -16,6 +16,7 @@ use universe_procgen::sound::Effect;
 use universe_render::{InWorld, WorldCamera, WorldGen};
 
 use crate::audio::Sfx;
+use crate::character::{OneShot, OneShots};
 use crate::crafting::CraftingOpen;
 use crate::creatures::{Alien, STRIKE, Species};
 use crate::dialogue::{Dialogue, Jobs, News, Politics};
@@ -26,6 +27,8 @@ use crate::settings_ui::ConsoleOpen;
 use crate::vitals::Vitals;
 
 /// Longest shot followed, m.
+/// Seconds between the player's flinches while being struck.
+const FLINCH_EVERY: f32 = 0.9;
 const RANGE: f32 = 250.0;
 /// Damage per second of an alien's strikes.
 const STRIKE_DPS: f32 = 14.0;
@@ -86,6 +89,7 @@ struct Outcome<'w> {
     sfx: ResMut<'w, Sfx>,
     recoil: ResMut<'w, Recoil>,
     marker: ResMut<'w, HitMarker>,
+    shots: ResMut<'w, OneShots>,
 }
 
 #[allow(clippy::too_many_arguments, reason = "Bevy system parameters")]
@@ -112,6 +116,7 @@ fn shoot(
         sfx,
         recoil: kick,
         marker,
+        shots,
     } = &mut out;
     *cooldown = (*cooldown - time.delta_secs()).max(0.0);
     let Some(Some(Item::Weapon(arm))) = inventory.hotbar.get(inventory.selected).copied() else {
@@ -139,6 +144,7 @@ fn shoot(
     }
     *cooldown = weapon.cycle;
     kick.0 += recoil(weapon);
+    shots.0.push(OneShot::Fire);
     sfx.play(if weapon.needs_ammo {
         Effect::Gunshot
     } else {
@@ -298,7 +304,10 @@ fn strike(
     player: Single<&Player>,
     mut aliens: Query<(&Alien, &Transform, &mut Gait), Without<Dead>>,
     mut vitals: ResMut<Vitals>,
+    mut shots: ResMut<OneShots>,
+    mut flinch: Local<f32>,
 ) {
+    *flinch = (*flinch - time.delta_secs()).max(0.0);
     let Some(politics) = politics else { return };
     let me = Vec3::new(
         player.body.pos[0] as f32,
@@ -306,9 +315,12 @@ fn strike(
         player.body.pos[2] as f32,
     );
     let mut attackers: u16 = 0;
+    let mut from_behind = false;
+    let forward = Quat::from_rotation_y(player.yaw) * Vec3::NEG_Z;
     for (alien, transform, mut gait) in &mut aliens {
         if politics.0.hostile(alien.species) && transform.translation.distance(me) < STRIKE + 0.6 {
             attackers += 1;
+            from_behind |= (transform.translation - me).dot(forward) < 0.0;
             // Each blow is a visible lunge, one after another.
             if gait.action == Action::Move {
                 gait.action = Action::Attack(0.0);
@@ -317,6 +329,14 @@ fn strike(
     }
     if attackers > 0 {
         vitals.hurt(STRIKE_DPS * f32::from(attackers) * time.delta_secs());
+        if *flinch <= 0.0 {
+            *flinch = FLINCH_EVERY;
+            shots.0.push(if from_behind {
+                OneShot::HitBack
+            } else {
+                OneShot::HitFront
+            });
+        }
     }
 }
 

@@ -35,7 +35,7 @@ so anything a peer cannot rebuild must be checked with a cryptographic hash.
 ```bash
 cargo build --release -p universe-export
 target/release/universe-export creature 42 -o ix.glb       # alien + 5 clips
-target/release/universe-export player 3 -o suit.glb        # the player's suit
+target/release/universe-export survivor -o survivor.glb    # the survivor, as embedded in the game
 target/release/universe-export chunk 7 -14 0 -32 --smooth -o ground.glb
 ```
 

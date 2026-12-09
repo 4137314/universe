@@ -19,6 +19,7 @@ use universe_render::InWorld;
 use universe_render::{DirtyChunks, WorldCamera, WorldGen};
 
 use crate::audio::Sfx;
+use crate::character::{OneShot, OneShots};
 use crate::crafting::CraftingOpen;
 use crate::dialogue::Dialogue;
 use crate::inventory::{Dug, Inventory, SLOTS};
@@ -114,7 +115,7 @@ fn mine_and_place(
     mut inventory: ResMut<Inventory>,
     mut digging: ResMut<Digging>,
     mut sfx: ResMut<Sfx>,
-    mut outbox: ResMut<crate::network::Outbox>,
+    (mut outbox, mut shots): (ResMut<crate::network::Outbox>, ResMut<OneShots>),
     mut was_locked: Local<bool>,
 ) {
     digging.status_left = (digging.status_left - time.delta_secs()).max(0.0);
@@ -154,6 +155,7 @@ fn mine_and_place(
             digging.progress = 0.0;
         }
         digging.progress += time.delta_secs() / seconds;
+        shots.0.push(OneShot::Dig);
         if digging.progress >= 1.0 {
             digging.cell = None;
             digging.progress = 0.0;
@@ -191,6 +193,7 @@ fn mine_and_place(
                 voxel: voxel.0,
             });
             sfx.play(Effect::Place);
+            shots.0.push(OneShot::Interact);
         }
     }
 }

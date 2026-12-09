@@ -25,6 +25,12 @@ technology.
   volcanic, jungle, crystalline) with its own gravity, haze and biomes: sand,
   snow and ice lakes, basalt with lava, bioluminescent jungles with trees,
   crystal fields, and neon cyberpunk cities.
+- **One survivor.** Everyone plays the same alien, stranded on a planet after
+  the apocalypse. Its body and 22 animations (locomotion blended by speed,
+  jump and landings, climb, mantle, slide, vault, aim, fire, flinches,
+  death, digging, crafting) are built by Blender, headless and
+  deterministically, from `assets/specs/survivor.toml`; feet adapt to the
+  voxels underfoot and the upper body follows the camera.
 - **Survive and build.** Mine with real tools (no one-hit breaking), smelt
   and fabricate at workbenches, furnaces and CNC fabricators; eat and drink
   (2500 kcal and 2.5 L a day, more in deserts); avoid lava and long falls.
@@ -36,9 +42,10 @@ technology.
 - **Ships and other planets.** Buy a nuclear thermal shuttle from friendly
   factions, refuel it by electrolysing ice, and fly to the other planets of
   the system (real Hohmann delta-v and Tsiolkovsky propellant).
-- **Blender bridge.** `universe-export` writes creatures, animations and
-  terrain as deterministic glTF; `tools/blender` imports them by seed. See
-  [docs/blender.md](docs/blender.md).
+- **Blender pipeline.** `tools/blender/forge` builds the survivor (rig,
+  body, LODs, clips) from a spec, byte-identical on every run;
+  `universe-export` writes creatures and terrain as deterministic glTF and
+  `tools/blender` imports them by seed. See [docs/blender.md](docs/blender.md).
 - **Aliens with real languages.** Each species has a body plan and a generated
   language; words become readable as you hear them, so you decipher them by
   listening.
@@ -46,7 +53,8 @@ technology.
   overlay and benchmark mode (`--exit-after` prints avg FPS and p99).
 - **Offline or online.** Single-player needs no network. `--online` joins the
   libp2p network (QUIC/TCP, gossipsub, mDNS on the LAN, explicit `--peer`s):
-  peers see each other's avatars and share edits and chat.
+  peers see each other's survivors, animated from how they move, and share
+  edits and chat.
 - **Player-made economy.** Crafted artifacts, blueprints and discovered
   knowledge can be traded for crypto; a symbolic, capped developer fee funds the
   project. Nothing for sale is unobtainable by playing. See

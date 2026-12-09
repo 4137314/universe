@@ -109,11 +109,6 @@ fn entries(s: &Settings, quality: Quality) -> Vec<Entry> {
             value: Value::Bool(s.fullscreen),
         },
         Entry {
-            key: "skin",
-            help: "suit skin seed (F5 third person to see it)",
-            value: number(s.skin as f32, 0.0, 999.0, 1.0),
-        },
-        Entry {
             key: "perf",
             help: "frame-time overlay (F3)",
             value: Value::Bool(s.perf),
@@ -132,7 +127,6 @@ fn store(console: &Console, s: &mut Settings, quality: &mut Quality) {
             ("vsync", Value::Bool(b)) => s.vsync = *b,
             ("fullscreen", Value::Bool(b)) => s.fullscreen = *b,
             ("perf", Value::Bool(b)) => s.perf = *b,
-            ("skin", Value::Number { value, .. }) => s.skin = *value as u32,
             _ => {}
         }
     }

@@ -3,11 +3,6 @@
 mod audio;
 mod avatar;
 mod bench;
-#[expect(
-    dead_code,
-    unused_imports,
-    reason = "wired into the avatars in the next commit"
-)]
 mod character;
 mod combat;
 mod console;
